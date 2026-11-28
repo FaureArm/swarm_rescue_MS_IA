@@ -71,6 +71,7 @@ class Observations:
     bearings: np.ndarray | None
     detections: tuple[Detection, ...] = ()
     holding_wounded: bool = False
+    odometry: np.ndarray | None = None
 
 
 class StateEstimate(NamedTuple):

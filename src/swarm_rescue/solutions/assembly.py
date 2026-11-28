@@ -20,6 +20,7 @@ from .world.interface import World
 from .world.lidar_mapper import LidarMapper
 from .world.model import WorldModel
 from .world.semantic_tracker import SemanticTracker
+from .localisation.scan_matching_estimator import ScanMatchingEstimator
 ## example to test swapability
 # comment out to have the actual path planner or change the naming
 # this test planner just creates straight paths
@@ -41,7 +42,7 @@ ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
 
 def build_components(
     map_size: tuple[int, int] | None, *, planner: PathPlanner | None = None,
-    mission: Mission | None = None, debug_plot: bool = True, heading_goal: float | None = None,
+    mission: Mission | None = None, debug_plot: bool = False, heading_goal: float | None = None,
 ) -> DroneComponents:
     
     """Build fresh per-drone components after map dimensions are available."""
@@ -66,7 +67,7 @@ def build_components(
         )
 
     ## Localiser ##
-    localisation = MeasuredState()
+    localisation = ScanMatchingEstimator()
 
     ## Mapper ##
     mapper = LidarMapper(

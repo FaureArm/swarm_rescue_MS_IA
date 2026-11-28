@@ -41,7 +41,7 @@ class RescueDrone(DroneAbstract):
         self.world = parts.world_model.update(self)
         self.intent = parts.mission.update(self)
         self.navigation_result = parts.navigator.update(self)
-        commands = parts.controller.update(self)
+        commands = parts.controller.update(self)       
         if parts.visualization is not None:
             parts.visualization.update(self)
         return commands
@@ -54,10 +54,12 @@ class RescueDrone(DroneAbstract):
             if item.entity_type in _DETECTION_KINDS
         )
         ranges = self.lidar_values()
+        odometry = self.odometer_values()
         return Observations(
             self.elapsed_timestep, self.get_GPS(), self.get_yaw(), self.get_velocity(),
             ranges, self.lidar_rays_angles() if ranges is not None else None,
             observed_objects, bool(self.grasped_wounded_persons()),
+            odometry=odometry.copy() if odometry is not None else None,
         )
 
     def get_GPS(self):

@@ -17,20 +17,22 @@ class WaypointProfile:
         if len(points) <= 1:
             return [Waypoint(*point, 0.0, None) for point in points]
 
-        # slice the route to only keep a number of points
-        sampled = points[::step]
+        # slice the route based on presence of obstacles
+        # in the next 10 points of our route
+        sampled_indices = [0]
+        while sampled_indices[-1] < len(points) - 1:
+            current = sampled_indices[-1]
+            next_index = min(current + step, len(points) - 1)
 
-        # make sure we keep the final point/goal
-        # in case the slice skipped it
-        if (len(points) - 1) % step:
-            sampled = np.vstack((sampled, points[-1]))
+            if grid is not None and mask is not None:
+                while next_index > current + 1 and not segment_is_traversable(
+                    grid, mask, points[current], points[next_index]
+                ):
+                    next_index -= 1
 
-        # If sampling cuts a blocked corner, keep the original path geometry.
-        if grid is not None and mask is not None and any(
-            not segment_is_traversable(grid, mask, start, end)
-            for start, end in zip(sampled, sampled[1:])
-        ):
-            sampled = points
+            sampled_indices.append(next_index)
+
+        sampled = points[sampled_indices]
 
         # estimate speed for each of these points
         # and transform them into waypoints

@@ -37,6 +37,7 @@ dependencies = [
     "pymunk>=6.9.0",
     "pyglet>=2.1.5",
     "pathfinding>=1.0.23",
+    "scipy>=1.15.3",
 ]
 classifiers = [
   "Programming Language :: Python :: 3.10",
