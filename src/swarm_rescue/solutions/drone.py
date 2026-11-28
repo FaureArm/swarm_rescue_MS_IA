@@ -72,9 +72,11 @@ class RescueDrone(DroneAbstract):
         # PM TODO : Aristide's mapper algorithm 
         self.explorer.scan(ranges, angles, self.estimator.position_, self.estimator.yaw_)
 
-        decision = self.planner.decide(self.estimator, self.semantic_state, self.mapper, self.explorer, self.path_follower)
+        decision = self.planner.decide(self.estimator, self.semantic_state, self.mapper, self.explorer, self.path_follower, ranges, ranges)
 
-        if decision.motion_reference.target is None:
+        if (decision is None or
+            decision.motion_reference is None or
+            decision.motion_reference.target is None):
             return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
 
         # # update occupancy grid plot

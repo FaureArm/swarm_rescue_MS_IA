@@ -57,7 +57,8 @@ class GlobalPlanner:
         # PM TODO : Aristide's algorithm 
                  mapper:Mapper_Aristide,
                  explorer:Explorer_Aristide,
-               path_follower:PathFollower) -> MissionDecision:
+               path_follower:PathFollower,
+               distances, angles) -> MissionDecision:
         """Call child method, depending on the affected mission
         """
         
@@ -65,7 +66,7 @@ class GlobalPlanner:
                                    semantic_state, 
                                    mapper,
                                    explorer,
-                                   path_follower)
+                                   path_follower, distances, angles)
 
 
 
@@ -94,42 +95,51 @@ class ExplorationMission(Mission):
         # PM TODO : Aristide's algorithm 
                  mapper:Mapper_Aristide,
                  explorer:Explorer_Aristide,
-               path_follower:PathFollower) -> MissionDecision:
+               path_follower:PathFollower,
+               distances, angles) -> MissionDecision:
 
         if estimator.position_ is None or path_follower is None:
             return MissionDecision(None, 0, Activity.EXPLORING)
 
-        need_waypoint_update = (
-            self.goal is not None
-            and np.linalg.norm(self.goal - estimator.position_) < EXPLORATION_THRESHOLD
-        )
+        # PM TODO : Aristide's algorithm 
+        if explorer._track_progress(estimator.position_, estimator.yaw_):
+            return MissionDecision(None, 0, Activity.EXPLORING)
+        
 
-        if self.goal is None or need_waypoint_update:
+        next_point = None
+        next_point_list = explorer.select_exploration_waypoint(distances, angles)
+
             # PM TODO : explorer entry point - switch mapper to explorer
 
 
         # # PM TODO : Armand's algorithm 
+        # need_waypoint_update = (
+        #     self.goal is not None
+        #     and np.linalg.norm(self.goal - estimator.position_) < EXPLORATION_THRESHOLD
+        # )
+        # 
+        # if self.goal is None or need_waypoint_update:
         #     next_point = explorer.select_exploration_waypoint(estimator.position_)
 
 
 
-        # PM TODO : Aristide's algorithm 
-            next_point = None
-            next_point_list = explorer.select_exploration_waypoint()
-        # PM TODO : Aristide's algorithm 
-            if len(next_point_list) > 0:
-                next_point = next_point_list[0]
 
-            print("toto", next_point)
-            if next_point is not None:
-                path_follower.set_path(path=[Waypoint(next_point[0], next_point[1], 10, None),],
-                                        lookahead=80.0,
-                                        gain=0.05,
-                                        max_pos=5.0,
-                                        max_vel=10,)
+        # PM TODO : Aristide's algorithm 
+        if len(next_point_list) > 0:
+            # print("tutu", next_point_list)
+            next_point = next_point_list[0]
+
+        if len(next_point_list) > 0:
+            path_follower.set_path(path=[Waypoint(next_point[0], next_point[1], 20, None),],
+                                    lookahead=80.0,
+                                    gain=0.05,
+                                    max_pos=5.0,
+                                    max_vel=10,)
 
         # # # PM TODO : Armand's algorithm 
         #     self.motion_reference = self.update_goal(estimator, path_follower)
+
+            self.motion_reference = self.update_goal(estimator, path_follower)
 
             # self.goal = self.motion_reference.target
 
@@ -165,8 +175,8 @@ class RescueMission(Mission):
         # PM TODO : Aristide's algorithm 
                  mapper:Mapper_Aristide,
                  explorer:Explorer_Aristide,
-               path_follower:PathFollower # useless here
-               ) -> MissionDecision:
+               path_follower:PathFollower, # useless here
+               distances, angles) -> MissionDecision:
         """Always set grasper to 1 when rescuing
         """
         motion_reference = self.update_goal(semantic_state)
@@ -228,8 +238,8 @@ class DropMission(Mission):
     # PM TODO : Aristide's algorithm 
                 mapper:Mapper_Aristide,
                 explorer:Explorer_Aristide,
-               path_follower:PathFollower
-               ) -> MissionDecision:
+                path_follower:PathFollower,
+                distances, angles) -> MissionDecision:
         """_summary_
 
         Args:
@@ -286,7 +296,8 @@ class StandBy(Mission):
     # PM TODO : Aristide's algorithm 
                 mapper:Mapper_Aristide,
                 explorer:Explorer_Aristide,
-               ) -> MissionDecision:
+                path_follower:PathFollower,
+                distances, angles) -> MissionDecision:
         """Always set grasper to 1 when rescuing
         """
         return MissionDecision(MotionReference(estimator.position_, None, None), 0, Activity.STAND_BY)

@@ -37,24 +37,28 @@ class PathNode:
 class Explorer_Aristide:
     
     CELL = 10.0
-    WAYPOINT_TOLERANCE = 30.0
-    OBSTACLE_DISTANCE = 30.0
-    SLOW_DISTANCE = 150.0
-    MAX_SPEED = 6.0
     CROSSING_DISTANCE = 40.0
     SURVEY_INTERVAL = 10
     SURVEY_ROW_SPACING = 10
     MIN_WALL_CELLS = 8
     MIN_EXIT_CELLS = 4
-    WALL_CLEAR_SCANS = 3
-    WALL_CONFIRM_SCANS = 3
-    SURVEY_STUCK_LIMIT = 5
     STALL_STEPS = 20
     STALL_DISTANCE = 5.0
-    SEMANTIC_ANGLE_TOLERANCE = np.radians(FOV_SEMANTIC_SENSOR) / (
-        RESOLUTION_SEMANTIC_SENSOR - 1
-    )
-    SEMANTIC_DISTANCE_TOLERANCE = 20.0
+    
+    # SURVEY_STUCK_LIMIT = 5
+    SURVEY_STUCK_LIMIT = 1
+    # WAYPOINT_TOLERANCE = 30.0
+    WAYPOINT_TOLERANCE = 50.0
+    # OBSTACLE_DISTANCE = 30.0
+    OBSTACLE_DISTANCE = 50.0
+    # SLOW_DISTANCE = 150.0
+    SLOW_DISTANCE = 50.0
+    # MAX_SPEED = 6.0
+    MAX_SPEED = 20
+    # WALL_CONFIRM_SCANS = 3
+    WALL_CONFIRM_SCANS = 1
+    # WALL_CLEAR_SCANS = 3
+    WALL_CLEAR_SCANS = 5
 
     
     def __init__(self, mapper:Mapper_Aristide, estimator:MeasuredState):
@@ -76,6 +80,12 @@ class Explorer_Aristide:
         self.route: List[Point] = []
 
         self.modeexplore = True
+        
+        self.forward_active = False
+        self.progress_origin: Optional[Point] = None
+        self.progress_heading: Optional[float] = None
+        self.progress_ticks = 0
+        self.progress_pause = 0
         
         self.survey_row = 0
         self.survey_origin_row = 0
@@ -123,7 +133,7 @@ class Explorer_Aristide:
                 cell = self._cell((position[0] + distance * cos_angle,
                                    position[1] + distance * sin_angle))
                 occupied.add(cell)
-            # TODO: ajouter un controle sur les détections sémantiques pour 
+            # PM TODO: ajouter un controle sur les détections sémantiques pour 
             # ne pas les classer en murs
             #     
         for cell in free - occupied:
@@ -141,9 +151,6 @@ class Explorer_Aristide:
         for cell in occupied:
             self.mapper.map[cell] = 255
             self.mapper.wall_clear_scans.pop(cell, None)
-            
-            if self.mapper.room_map.get(cell) == 1:
-                del self.room_map[cell]
 
         removed_wall = False
 
@@ -260,9 +267,9 @@ class Explorer_Aristide:
         )
 
         for vertical, fixed, lower, upper, normal in sides:
-            fixed_cell = np.floor(fixed / self.CELL)
-            first = np.floor(lower / self.CELL) + 2
-            last = np.floor(upper / self.CELL) - 1
+            fixed_cell = int(np.floor(fixed / self.CELL))
+            first = int(np.floor(lower / self.CELL) + 2)
+            last = int(np.floor(upper / self.CELL) - 1)
             opening: List[int] = []
 
             def finish_opening() -> None:
@@ -280,8 +287,9 @@ class Explorer_Aristide:
                 free = (self.mapper.room_map.get(at(-2)) == 1
                         and self.mapper.room_map.get(at(0)) == 1
                         and self.mapper.room_map.get(at(2)) == 1)
-                
+
                 if not wall and free:
+                    print("toto", wall, free)
                     opening.append(along)
 
                 else:
@@ -433,7 +441,7 @@ class Explorer_Aristide:
                 self.progress_heading = heading
             return False
         
-        if np.linalg.norm(position, self.progress_origin) >= self.STALL_DISTANCE:
+        if np.linalg.norm(position - self.progress_origin) >= self.STALL_DISTANCE:
             self.progress_origin = position if moving else None
             self.progress_heading = heading if moving else None
             self.progress_ticks = 0
@@ -466,10 +474,10 @@ class Explorer_Aristide:
         wall = self._cell((position[0] + distance * np.cos(heading),
                            position[1] + distance * np.sin(heading)))
         
-        self.contact_walls.add(wall)
-        self.room_contact_walls.add(wall)
-        self.map[wall] = 255
-        self.room_map[wall] = 255
+        self.mapper.contact_walls.add(wall)
+        self.mapper.room_contact_walls.add(wall)
+        self.mapper.map[wall] = 255
+        self.mapper.room_map[wall] = 255
         self.progress_origin = None
         self.progress_heading = None
         self.progress_ticks = 0
@@ -488,7 +496,7 @@ class Explorer_Aristide:
         déjà explorée (cellules libres connues), pour sortir d'un blocage."""
         assert self.current is not None
         left, bottom, right, top = self.current.limits
-        free_cells = [cell for cell, value in self.room_map.items() if value == 1]
+        free_cells = [cell for cell, value in self.mapper.room_map.items() if value == 1]
         if not free_cells:
             return None
         xs = [self._cell_centre(cell)[0] for cell in free_cells]
@@ -506,6 +514,7 @@ class Explorer_Aristide:
     def _finalize_room(self, bounds: Bounds, issues: List[Issue]) -> None:
         """Étape 3 : enregistre le centre et les issues du nœud courant,
         à partir du périmètre connu (complet, ou forcé après blocage)."""
+        
         assert self.current is not None
 
         self.current.bounds = bounds
@@ -514,7 +523,7 @@ class Explorer_Aristide:
         
         if self.current.incoming is not None:
             issues = [issue for issue in issues
-                     if np.linalg.norm(issue.centre, self.current.incoming.centre)
+                     if np.linalg.norm(issue.centre - self.current.incoming.centre)
                      > self.CROSSING_DISTANCE]
             
         self.current.issues = issues
@@ -566,7 +575,56 @@ class Explorer_Aristide:
         points.append(target.centre if target.centre is not None else target.entry)
         return points
     
-    def select_exploration_waypoint(self):
+    def _navigate(self, position: Point, heading: float, distances, angles) -> list:
+
+            while self.targets and np.linalg.norm(position - self.targets[0]) < self.WAYPOINT_TOLERANCE:
+                if self.state == "survey" and self.survey_next is not None:
+                    self.survey_row, self.survey_row_step, self.survey_direction = self.survey_next
+                    self.survey_next = None
+                    self.survey_shifting = False
+                self.targets.pop(0)
+                self.route = []
+
+                if not self.targets:
+                    return []
+                
+            if not self.route:
+                route = self._route(position, self.targets[0])
+
+                if route is None:
+                    if self.state == "survey":
+                        self.survey_failed.add(self._cell(self.targets[0]))
+                        self.targets = []
+                        self.survey_next = None
+
+                    return []
+                
+                self.route = route
+
+            while self.route and np.linalg.norm(position - self.route[0]) < self.WAYPOINT_TOLERANCE:
+                self.route.pop(0)
+
+            if not self.route:
+                    return []
+            
+            target = self.route[0]
+            direction = np.atan2(target[1] - position[1], target[0] - position[0])
+            difference = normalize_angle(direction - heading)
+            turning = abs(difference) > 0.2
+
+            blocked = not turning and any(
+                np.isfinite(distance) and 0 < distance < self.OBSTACLE_DISTANCE
+                and abs(normalize_angle(angle)) < 0.25
+                for distance, angle in zip(distances, angles)
+            )
+
+            if blocked:
+                self.route = []
+
+            return self.route
+
+    
+    def select_exploration_waypoint(self, distances, angles):
 
         # Étape 1 : enregistrement du point de départ.
         if self.state == "start":
@@ -581,6 +639,7 @@ class Explorer_Aristide:
 
         # Étape 2 : balayage en zigzag pour délimiter le rectangle de la pièce.
         if self.state == "survey":
+
             self.survey_tick += 1
 
             if self.survey_tick >= self.SURVEY_INTERVAL:
@@ -598,9 +657,8 @@ class Explorer_Aristide:
                     self._finalize_room(bounds, issues)
 
                 elif not self.targets:
-
                     target = self._survey_target(self.estimator.position_)
-
+                    
                     if target is None:
                         self.survey_failed.clear()
                         self.survey_stuck += 1
@@ -620,6 +678,9 @@ class Explorer_Aristide:
                         self.survey_stuck = 0
                         self._set_targets([target])
 
+        if self.targets:
+            return self._navigate(self.estimator.position_, self.estimator.yaw_, distances, angles)
+        
         if self.state == "centre":
 
             remaining = [issue for issue in self.current.issues if not issue.visited]
