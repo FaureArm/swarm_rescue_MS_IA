@@ -70,7 +70,8 @@ class RescueDrone(DroneAbstract):
         #     self.debug_draw.plot_occupancy_grid()
 
         # PM TODO : Aristide's mapper algorithm 
-        self.explorer.scan(ranges, angles, self.estimator.position_, self.estimator.yaw_)
+        self.explorer.scan(ranges, angles, self.estimator.position_, self.estimator.yaw_,
+                           self.semantic_values())
 
         decision = self.planner.decide(self.estimator, self.semantic_state, self.mapper, self.explorer, self.path_follower, ranges, ranges)
 

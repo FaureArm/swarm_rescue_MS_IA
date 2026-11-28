@@ -44,7 +44,7 @@ class GlobalPlanner:
             self.mission = DropMission(rescue_center_position)
 
         elif isinstance(self.mission, DropMission) and not has_graspered_wounded:
-            self.mission = StandBy()
+            self.mission = ExplorationMission()
 
         return True
 
@@ -75,6 +75,7 @@ class ExplorationMission(Mission):
     def __init__(self):
         self.goal = None
         self.motion_reference = None
+        self.resumed = False
         # # PM TODO: to remove once the exploration system is plugged
         # self.exploration_path = [(20, -180),(-50, -180),(-50, 170),(-310, 170),(-310, -180),]
         # self.index = -1
@@ -100,6 +101,11 @@ class ExplorationMission(Mission):
 
         if estimator.position_ is None or path_follower is None:
             return MissionDecision(None, 0, Activity.EXPLORING)
+
+        if not self.resumed:
+            # Retour d'un secours : l'explorateur reprend là où il s'était arrêté.
+            explorer.resume()
+            self.resumed = True
 
         # PM TODO : Aristide's algorithm 
         if explorer._track_progress(estimator.position_, estimator.yaw_):
