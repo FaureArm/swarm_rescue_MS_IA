@@ -1,12 +1,14 @@
 import numpy as np
 from swarm_rescue.solutions import data_types as dt
+from swarm_rescue.solutions.localisation import MeasuredState, SemanticState
 from skimage.draw import line
 
 class LidarMapper:
 
-    #FRONTIER_UPDATE_INTERVAL = 100
+    FRONTIER_UPDATE_INTERVAL = 100
+    WOUNDED_CLASSIFICATION_THRESHOLD = 10
 
-    def __init__(self, map_size = (2000, 2000), frontier_update_interval = 100):
+    def __init__(self, map_size = (2000, 2000), frontier_update_interval = FRONTIER_UPDATE_INTERVAL):
         self.lidar_map_= set() # map holding hard pixels. Set to easily handle duplicates
         self.occupancy_grid_ = dt.OccupancyGrid(*map_size)
         self.max_lidar_range_ = 275 # max lidar range in pixelsS
@@ -28,7 +30,7 @@ class LidarMapper:
         self.frontier_mask_ = None
         self.frontier_waypoints_ = np.empty((0, 2), dtype=float)
 
-    def get_lidar_hits(self, drone_position, yaw, ranges, angles):
+    def get_lidar_hits(self, estimator:MeasuredState, semantic_state:SemanticState, ranges, angles):
         """get the lidar hits, as pixels. Only returns positive hits !
         """
         if ranges is None:
@@ -40,9 +42,16 @@ class LidarMapper:
         # of noisy values. Later on, with kalman filtering, we can increase this range and filter out the noise
         valid = np.isfinite(ranges) & (ranges > 0) & (ranges <= self.max_lidar_range_)
 
-        bearings = yaw + angles[valid]
+        bearings = estimator.yaw_ + angles[valid]
         directions = np.column_stack((np.cos(bearings), np.sin(bearings)))
-        hits = drone_position + ranges[valid, None] * directions
+        hits = estimator.position_ + ranges[valid, None] * directions
+
+        # PM TODO : compare with wounded person detection to avoid
+        # classify victim as obstacle
+        if len(semantic_state.wounded_position_list) > 0:
+            for wounded_position in semantic_state.wounded_position_list:
+                hits = [hit for hit in hits if np.linalg.norm(wounded_position - hit) > self.WOUNDED_CLASSIFICATION_THRESHOLD]
+
         pixels = np.rint(hits).astype(int)
 
         return pixels
@@ -66,7 +75,7 @@ class LidarMapper:
         return np.rint(empties).astype(int)
 
 
-    def update_lidar_map(self, drone_position, yaw, ranges, angles):
+    def update_lidar_map(self, estimator:MeasuredState, semantic_state:SemanticState, ranges, angles):
         """updates the drone's internal map by adding pixels and their immediate
         surrounding pixels as hard pixels in the drone's map. Hard limit of 275 px rays
         NB: could make a better version where rays calculate map-frame coords, drones share these
@@ -78,10 +87,10 @@ class LidarMapper:
         """
         # PM : store rescue center position at first shot
         if (self.drone_spawn_position is None and 
-            drone_position is not None):
-            self.drone_spawn_position = np.asarray(drone_position)
+            estimator.position_ is not None):
+            self.drone_spawn_position = np.asarray(estimator.position_)
 
-        pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
+        pixels = self.get_lidar_hits(estimator, semantic_state, ranges, angles)
 
         for x, y in pixels:
             # add immediate neighbours to our positive pixel hit
@@ -89,13 +98,14 @@ class LidarMapper:
                 for dy in (-1, 0, 1):
                     self.lidar_map_.add((x + dx, y + dy)) #adds coords of pixel. Set auto handles dupes
 
-    def update_occupancy_grid(self, drone_position, yaw, ranges, angles, timestep):
+    def update_occupancy_grid(self, estimator:MeasuredState, semantic_state:SemanticState, ranges, angles, timestep):
         """Update ray evidence and record the simulation timestep for observed cells."""
 
-        drone_x, drone_y = np.rint(drone_position).astype(int)
+        drone_x, drone_y = np.rint(estimator.position_).astype(int)
 
         # we know positive hits
-        pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
+        # PM TODO : as lidar hits now remove victim detection from list of obstacle to avoid
+        pixels = self.get_lidar_hits(estimator, semantic_state, ranges, angles)
         # however, we also want to use the fact that in-between pixels
         # were empty, so we need to calculate a line between our drone and the
         # pixels positive hits
@@ -119,7 +129,7 @@ class LidarMapper:
         
 
         # we also need to check empty spaces
-        empty_endpoints = self.get_lidar_empties(drone_position, yaw, ranges, angles)
+        empty_endpoints = self.get_lidar_empties(estimator.position_, estimator.yaw_, ranges, angles)
         for end_x, end_y in empty_endpoints:
             rows, cols = line(drone_y, drone_x, end_y, end_x)
 

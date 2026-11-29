@@ -75,13 +75,15 @@ class RescueDrone(DroneAbstract):
         angles = self.lidar_rays_angles() if ranges is not None else None
 
         # # PM TODO : Armand's mapper algorithm 
-        self.mapper.update_lidar_map(self.estimator.position_, self.estimator.yaw_, ranges, angles)
-        self.mapper.update_occupancy_grid(self.estimator.position_, self.estimator.yaw_, ranges, angles, self.elapsed_timestep)
+        self.mapper.update_lidar_map(self.estimator, self.semantic_state, ranges, angles)
+        self.mapper.update_occupancy_grid(self.estimator, self.semantic_state, ranges, angles, self.elapsed_timestep)
         
         # # PM TODO : remove before deliver - use of true position / compass and plot debug window
         # # PM TODO : Armand's mapper algorithm 
         # self.mapper.update_lidar_map(self.true_position(), self.true_angle(), ranges, angles)
         # self.mapper.update_occupancy_grid(self.true_position(), self.true_angle(), ranges, angles, self.elapsed_timestep)
+
+        
         if self.elapsed_timestep % 10 == 0:
             self.debug_draw.plot_occupancy_grid(
                 self.navigator.path_planner,
