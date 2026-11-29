@@ -48,7 +48,7 @@ class Waypoint(NamedTuple):
 class OccupancyGrid:
     """class to hold grid occupancy probabilistic map.
     probability are loggits, so a value of 0 for the log_odds att means 50% proba
-    TODO: Initialise with max map size. 
+    TODO: Initialise with max map size.
     add getters and setters ?
     """
 
@@ -63,6 +63,8 @@ class OccupancyGrid:
     FREE_THRESHOLD = -0.1
     OCCUPIED_THRESHOLD = 0.1
 
+    HIT_INFLATION_CELLS = 2
+
     def __init__(self, width = 2000, height = 2000, pos_hit_increment = 0.5, neg_hit_increment = 0.5):
         self.width = width + 100 # padding for values outside due to noise
         self.height = height + 100
@@ -70,7 +72,7 @@ class OccupancyGrid:
         # arrays holding our values
         self.log_odds = np.zeros((self.width, self.height), dtype=np.float32)
         self.last_observed = np.full((self.width, self.height), -np.inf, dtype=np.float64)
-        
+
         self.log_odd_plus = pos_hit_increment
         self.log_odd_minus = neg_hit_increment
 
@@ -79,6 +81,13 @@ class OccupancyGrid:
         if not np.isfinite(timestep) or timestep < 0:
             raise ValueError("Observation timestep must be finite and nonnegative")
 
+        # inflate obstalces
+        if pos_hit:
+            radius = self.HIT_INFLATION_CELLS
+            offsets = np.arange(-radius, radius + 1)
+            offsets_x, offsets_y = np.meshgrid(offsets, offsets)
+            x = np.asarray(x)[..., None] + offsets_x.ravel()
+            y = np.asarray(y)[..., None] + offsets_y.ravel()
         grid_x, grid_y, in_bounds = self.world_to_grid(x, y)
 
         if not np.any(in_bounds):

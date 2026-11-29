@@ -1,17 +1,23 @@
 import numpy as np
 
 from swarm_rescue.solutions.data_types import MissionDecision, Activity, Waypoint, MotionReference
-        # PM TODO : Armand's algorithm 
+
+# PM TODO : Armand's algorithm 
 from swarm_rescue.solutions.mapper import LidarMapper
 from swarm_rescue.solutions.explorer import Explorer
-        # PM TODO : Aristide's algorithm 
+
+# PM TODO : Aristide's algorithm 
 from swarm_rescue.solutions.mapper_aristide import Mapper_Aristide
 from swarm_rescue.solutions.explorer_aristide import Explorer_Aristide
+
 from swarm_rescue.solutions.path_follower import PathFollower
+from swarm_rescue.solutions.navigation import Navigator
 from swarm_rescue.solutions.localisation import MeasuredState, SemanticState
 
+# PM TODO : Armand's algorithm 
 EXPLORATION_THRESHOLD = 35.0 # exploration threshold
-APPROACHING_THRESHOLD = 100.0 # exploration threshold
+APPROACHING_THRESHOLD = 100.0 # approaching rescue center threshold
+DROPPING_THRESHOLD = 50.0 # dropping wounded person threshold
 RESCUE_THRESHOLD = 10.0 # rescue threshold
 MIN_CLUSTER_SIZE = 50
 MIN_DISTANCE = 50.0
@@ -22,7 +28,7 @@ class Mission:
 
 class GlobalPlanner:
     def __init__(self):
-        # PM always init in exploration mode
+        # Always init in exploration mode
         self.mission = ExplorationMission()
 
     # PM : TODO add missions and args with new configurations
@@ -51,22 +57,36 @@ class GlobalPlanner:
     def decide(self, 
                estimator:MeasuredState, 
                semantic_state:SemanticState, 
-        # PM TODO : Armand's mapper algorithm 
-            #    mapper:LidarMapper,
-            #    explorer:Explorer,
-        # PM TODO : Aristide's algorithm 
-                 mapper:Mapper_Aristide,
-                 explorer:Explorer_Aristide,
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+
+               # PM TODO : Aristide's algorithm 
+               mapper_aristide:Mapper_Aristide,
+               explorer_aristide:Explorer_Aristide,
+
                path_follower:PathFollower,
                distances, angles) -> MissionDecision:
+        
         """Call child method, depending on the affected mission
         """
         
         return self.mission.decide(estimator, 
                                    semantic_state, 
+
+                                   # PM TODO : Armand's mapper algorithm 
                                    mapper,
                                    explorer,
-                                   path_follower, distances, angles)
+                                   navigator,
+
+                                   # PM TODO : Aristide's algorithm 
+                                   mapper_aristide,
+                                   explorer_aristide,
+
+                                   path_follower, 
+                                   distances, angles)
 
 
 
@@ -76,9 +96,6 @@ class ExplorationMission(Mission):
         self.goal = None
         self.motion_reference = None
         self.resumed = False
-        # # PM TODO: to remove once the exploration system is plugged
-        # self.exploration_path = [(20, -180),(-50, -180),(-50, 170),(-310, 170),(-310, -180),]
-        # self.index = -1
 
     def update_goal(self, 
                     estimator:MeasuredState, 
@@ -90,66 +107,74 @@ class ExplorationMission(Mission):
     def decide(self, 
                estimator:MeasuredState, 
                semantic_state:SemanticState, # useless here
-        # PM TODO : Armand's mapper algorithm 
-            #    mapper:LidarMapper,
-            #    explorer:Explorer,
-        # PM TODO : Aristide's algorithm 
-                 mapper:Mapper_Aristide,
-                 explorer:Explorer_Aristide,
-               path_follower:PathFollower,
-               distances, angles) -> MissionDecision:
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+
+                # PM TODO : Aristide's algorithm 
+                mapper_aristide:Mapper_Aristide,
+                explorer_aristide:Explorer_Aristide,
+
+                path_follower:PathFollower,
+                distances, angles) -> MissionDecision:
 
         if estimator.position_ is None or path_follower is None:
             return MissionDecision(None, 0, Activity.EXPLORING)
 
+        # PM TODO : Aristide's algorithm 
         if not self.resumed:
             # Retour d'un secours : l'explorateur reprend là où il s'était arrêté.
-            explorer.resume()
+            explorer_aristide.resume()
             self.resumed = True
 
-        # PM TODO : Aristide's algorithm 
-        if explorer._track_progress(estimator.position_, estimator.yaw_):
+        if explorer_aristide._track_progress(estimator.position_, estimator.yaw_):
             return MissionDecision(None, 0, Activity.EXPLORING)
         
-
         next_point = None
-        next_point_list = explorer.select_exploration_waypoint(distances, angles)
+        next_point_list = explorer_aristide.select_exploration_waypoint(distances, angles)
 
-            # PM TODO : explorer entry point - switch mapper to explorer
+        if len(next_point_list) > 0:
+            next_point = next_point_list[0]
 
+            path_follower.set_path(path=[Waypoint(next_point[0], next_point[1], 20, None),],
+                                    lookahead=80.0,
+                                    gain=0.05,
+                                    max_pos=5.0,
+                                    max_vel=10,)
+            
+            self.motion_reference = self.update_goal(estimator, path_follower)
+
+        return MissionDecision(self.motion_reference, 0, Activity.EXPLORING)
 
         # # PM TODO : Armand's algorithm 
         # need_waypoint_update = (
         #     self.goal is not None
         #     and np.linalg.norm(self.goal - estimator.position_) < EXPLORATION_THRESHOLD
         # )
-        # 
+        
         # if self.goal is None or need_waypoint_update:
-        #     next_point = explorer.select_exploration_waypoint(estimator.position_)
+        #     position = estimator.position_
+        #     candidates = explorer.update_frontier_waypoints(
+        #         position, minimum_cluster_size=MIN_CLUSTER_SIZE,
+        #         minimum_distance=MIN_DISTANCE,
+        #     )
 
+        #     if len(candidates) == 0:
+        #         return MissionDecision(None, 0, Activity.EXPLORING)
 
+        #     index = np.argmin(np.linalg.norm(candidates - position, axis=1))
+        #     self.goal = candidates[index]
 
+        #     explorer.journey.append(self.goal.copy())
 
-        # PM TODO : Aristide's algorithm 
-        if len(next_point_list) > 0:
-            # print("tutu", next_point_list)
-            next_point = next_point_list[0]
+        #     path_follower.set_path(
+        #         [Waypoint(*position, 5, None), Waypoint(*self.goal, 0.0, None)],
+        #         lookahead=15.0, gain=0.05, max_pos=5.0, max_vel=0.1,
+        #     )
 
-        if len(next_point_list) > 0:
-            path_follower.set_path(path=[Waypoint(next_point[0], next_point[1], 20, None),],
-                                    lookahead=80.0,
-                                    gain=0.05,
-                                    max_pos=5.0,
-                                    max_vel=10,)
-
-        # # # PM TODO : Armand's algorithm 
-        #     self.motion_reference = self.update_goal(estimator, path_follower)
-
-            self.motion_reference = self.update_goal(estimator, path_follower)
-
-            # self.goal = self.motion_reference.target
-
-        return MissionDecision(self.motion_reference, 0, Activity.EXPLORING)
+        # return MissionDecision(path_follower.update(estimator), 0, Activity.EXPLORING)
 
 
     
@@ -175,21 +200,23 @@ class RescueMission(Mission):
     def decide(self, 
                estimator:MeasuredState, # useless here
                semantic_state:SemanticState, 
-        # PM TODO : Armand's mapper algorithm 
-            #    mapper:LidarMapper,
-            #    explorer:Explorer,
-        # PM TODO : Aristide's algorithm 
-                 mapper:Mapper_Aristide,
-                 explorer:Explorer_Aristide,
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+        
+               # PM TODO : Aristide's algorithm 
+               mapper_aristide:Mapper_Aristide,
+               explorer_aristide:Explorer_Aristide,
                path_follower:PathFollower, # useless here
                distances, angles) -> MissionDecision:
+
         """Always set grasper to 1 when rescuing
         """
         motion_reference = self.update_goal(semantic_state)
             
         return MissionDecision(motion_reference, 1, Activity.GRASPING_WOUNDED)
-
-
 
 
     
@@ -198,54 +225,23 @@ class DropMission(Mission):
     def __init__(self, goal = None):
         self.goal = goal
         self.is_first_mission = True
-
-    def update_goal(self, estimator:MeasuredState, 
-        # PM TODO : Armand's mapper algorithm 
-                #    mapper:LidarMapper,
-                #    explorer:Explorer,
-        # PM TODO : Aristide's algorithm 
-                    mapper:Mapper_Aristide,
-                    explorer:Explorer_Aristide,
-                    path_follower:PathFollower) -> tuple:
-        """_summary_
-
-        Args:
-            position (_type_): _description_
-            mapper (LidarMapper): _description_
-
-        Returns:
-            tuple: _description_
-        """
-        # PM TODO: to remove once the navigation system is plugged
-        
-        # check if a path has been given
-        if not path_follower.has_path:
-            # follow the past journey in reverse mode 
-            # to come back to the spawn point
-            path = []
-            for waypoint in explorer.journey[::-1]:
-                path.append(Waypoint(waypoint[0], waypoint[1], 20, None))
-
-                path_follower.set_path(path=path,
-                                    lookahead=80.0,
-                                    gain=0.05,
-                                    max_pos=5.0,
-                                    max_vel=10,)
-        
-        return path_follower.update(estimator)
-    
+        self.route_requested = False
     
     def decide(self, 
-               estimator:MeasuredState,
-               semantic_state:SemanticState, # useless here
-    # PM TODO : Armand's mapper algorithm 
-            #    mapper:LidarMapper,
-            #    explorer:Explorer,
-    # PM TODO : Aristide's algorithm 
-                mapper:Mapper_Aristide,
-                explorer:Explorer_Aristide,
-                path_follower:PathFollower,
-                distances, angles) -> MissionDecision:
+               estimator:MeasuredState, # useless here
+               semantic_state:SemanticState, 
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+        
+               # PM TODO : Aristide's algorithm 
+               mapper_aristide:Mapper_Aristide,
+               explorer_aristide:Explorer_Aristide,
+               path_follower:PathFollower, # useless here
+               distances, angles) -> MissionDecision:
+
         """_summary_
 
         Args:
@@ -256,36 +252,40 @@ class DropMission(Mission):
         Returns:
             MissionDecision: _description_
         """
-        # PM TODO : trick to set a new path
-        # there must be a better way
-        if self.is_first_mission:
-            path_follower.has_path = False
-            self.is_first_mission = False
+        if self.goal is None:
+            self.goal = semantic_state.rescue_center_position
 
-        if estimator.position_ is None:
+        position = estimator.position_
+
+        if position is None or self.goal is None:
             return MissionDecision(None, 1, Activity.SEARCHING_RESCUE_CENTER)
-    
-        motion_reference = self.update_goal(estimator, mapper, explorer, path_follower)
 
-        # PM: different reaching thresholds between waypoints and rescue center
-        approaching_rescue_center = (
-            self.goal is not None
-            and np.linalg.norm(self.goal - estimator.position_) < APPROACHING_THRESHOLD
-        )
+        distance = np.linalg.norm(self.goal - position)
 
-        rescue_center_reached = (
-            self.goal is not None
-            and np.linalg.norm(self.goal - estimator.position_) < EXPLORATION_THRESHOLD
-        )
-
+        # PM TODO : Once approaching the rescue zone, disable A* path planner
+        # fly directly to the rescue center in the basic way
         # first contact with rescue center
-        if approaching_rescue_center:
-            return MissionDecision(motion_reference, 1, Activity.DROPPING_AT_RESCUE_CENTER)
+        if distance < APPROACHING_THRESHOLD:
+            navigator.clear()
+            return MissionDecision(MotionReference(self.goal, None, None), 1, Activity.DROPPING_AT_RESCUE_CENTER)
 
-        elif rescue_center_reached:
-            return MissionDecision(motion_reference, 0, Activity.DROPPING_AT_RESCUE_CENTER)
+        elif distance < DROPPING_THRESHOLD:
+            navigator.clear()
+            return MissionDecision(MotionReference(self.goal, None, None), 0, Activity.DROPPING_AT_RESCUE_CENTER)
         
-        return MissionDecision(motion_reference, 1, Activity.SEARCHING_RESCUE_CENTER)
+
+        if not self.route_requested:
+            
+            # PM TODO : get back to the spawn position through A* path
+            # not rescue center to avoid out of cleared bounds position for A*
+            loaded = navigator.set_goal(mapper.occupancy_grid_, position, estimator.spawn_position)            
+            self.route_requested = True
+
+            if not loaded:
+                print("No A* route to the rescue center")
+                self.route_requested = False
+
+        return MissionDecision(navigator.update(estimator), 1, Activity.SEARCHING_RESCUE_CENTER)
 
 
 

@@ -7,6 +7,7 @@ from swarm_rescue.simulation.ray_sensors.drone_semantic_sensor import DroneSeman
 class MeasuredState:
     def __init__(self):
         self._kf = KalmanFusion()
+        self.spawn_position = None
         self.position_ = None
         self.yaw_ = None
         self.velocity_ = np.zeros(2)
@@ -19,6 +20,9 @@ class MeasuredState:
         est = self._kf.step(position, velocity)
         self.position_ = np.asarray(est[:2])
         self.velocity_ = np.asarray(self._kf.velocity())
+
+        if self.spawn_position is None:
+            self.spawn_position = self.position_
         return True
 
 
@@ -38,7 +42,7 @@ class SemanticState:
         Returns:
             tuple: _description_
         """
-        # compute victim position from drone position
+        
         POI_position = np.array([estimator.position_[0] + semantic_data.distance * np.cos(estimator.yaw_ + semantic_data.angle), 
                                 estimator.position_[1] + semantic_data.distance * np.sin(estimator.yaw_ + semantic_data.angle)])
         
