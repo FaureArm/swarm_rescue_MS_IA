@@ -262,6 +262,8 @@ class DropMission(Mission):
 
         distance = np.linalg.norm(self.goal - position)
 
+        print(distance)
+
         # PM TODO : Once approaching the rescue zone, disable A* path planner
         # fly directly to the rescue center in the basic way
         # first contact with rescue center
@@ -284,6 +286,8 @@ class DropMission(Mission):
             if not loaded:
                 print("No A* route to the rescue center")
                 self.route_requested = False
+                # PM TODO : if fail to compute path, back to exploring to fall back again in RescueMode
+                return MissionDecision(MotionReference(position, None, None), 1, Activity.EXPLORING)
 
         return MissionDecision(navigator.update(estimator), 1, Activity.SEARCHING_RESCUE_CENTER)
 
@@ -295,15 +299,18 @@ class StandBy(Mission):
 
     def decide(self, 
                estimator:MeasuredState,
-               semantic_state:SemanticState, # useless here
-    # PM TODO : Armand's mapper algorithm 
-            #    mapper:LidarMapper,
-            #    explorer:Explorer,
-    # PM TODO : Aristide's algorithm 
-                mapper:Mapper_Aristide,
-                explorer:Explorer_Aristide,
-                path_follower:PathFollower,
-                distances, angles) -> MissionDecision:
+               semantic_state:SemanticState, 
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+        
+               # PM TODO : Aristide's algorithm 
+               mapper_aristide:Mapper_Aristide,
+               explorer_aristide:Explorer_Aristide,
+               path_follower:PathFollower,
+               distances, angles) -> MissionDecision:
         """Always set grasper to 1 when rescuing
         """
         return MissionDecision(MotionReference(estimator.position_, None, None), 0, Activity.STAND_BY)
