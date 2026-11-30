@@ -1,22 +1,17 @@
 import numpy as np
 
 from ..data_types import (
-    Activity, MissionIntent, MovementMode, NavigationStatus,
+    Activity, MissionIntent, MovementMode, NavigationStatus, ObjectKind,
 )
 from .interface import ExplorationPolicy, MissionContext
 
 
 class MissionManager:
     def __init__(
-        self, explorer: ExplorationPolicy, *, frontier_arrival_px: float,
-        return_approach: tuple[float, float], release_distance_px: float,
-        return_facing_distance_px: float,
-    ):
+        self, explorer: ExplorationPolicy, *, frontier_arrival_px: float):
         self._explorer = explorer
         self._frontier_arrival = frontier_arrival_px
-        self._return_approach = np.array(return_approach)
-        self._release_distance = release_distance_px
-        self._return_facing_distance = return_facing_distance_px
+        self._return_approach: np.ndarray | None = None        
         self._activity = Activity.EXPLORING
         self._goal = None
         self._wounded_goal = None
@@ -25,20 +20,32 @@ class MissionManager:
         self._candidates = None
 
     def update(self, drone: MissionContext) -> MissionIntent:
+
+        # -- Init -------------------------
         holding = drone.tick_observations.holding_wounded
         pose = drone.pose
         world = drone.world
         if pose is None:
             return MissionIntent(self._activity, grasper=int(holding))
 
+        # keep in memory the starting position
+        # to use to return back
+        if self._return_approach is None:
+            self._return_approach = pose.position.copy()
+
+        # -- Activity switching -------------------------
         if self._activity is Activity.EXPLORING and world.wounded and not holding:
             self._wounded_goal = world.wounded[0]
             self._activity = Activity.GRASPING_WOUNDED
+
         if self._activity is Activity.GRASPING_WOUNDED and holding:
             self._activity = Activity.SEARCHING_RESCUE_CENTER
-        elif self._activity is Activity.SEARCHING_RESCUE_CENTER and not holding:
+        
+        elif self._activity in (Activity.SEARCHING_RESCUE_CENTER, Activity.DROPPING_AT_RESCUE_CENTER) and not holding:
             self._activity = Activity.STAND_BY
 
+
+        # -- Exploration -------------------------
         if self._activity is Activity.EXPLORING:
             if world.frontier_revision != self._revision:
                 self._revision = world.frontier_revision
@@ -66,18 +73,46 @@ class MissionManager:
                 grasper=1, face_target=True,
             )
 
-        if self._activity is Activity.SEARCHING_RESCUE_CENTER:
-            center = world.rescue_center
-            if center is None:
-                return MissionIntent(self._activity, grasper=1)
-            distance = np.linalg.norm(center - pose.position)
-            if distance < self._release_distance:
-                return MissionIntent(Activity.DROPPING_AT_RESCUE_CENTER)
-            return MissionIntent(
-                self._activity, self._return_approach, MovementMode.PLANNED,
-                grasper=1, face_target=bool(distance < self._return_facing_distance),
-            )
+        # -- Returning victim to rescue center -------------------------
+        if self._activity in (Activity.SEARCHING_RESCUE_CENTER, Activity.DROPPING_AT_RESCUE_CENTER):        
+            # check if our rescue center is visible
+            # by the semantic sensor
+            visible_centers = [
+                detection
+                for detection in drone.tick_observations.detections
+                if detection.kind is ObjectKind.RESCUE_CENTER
+                and np.isfinite(detection.distance)
+                and np.isfinite(detection.angle)
+                and detection.distance > 0.0
+            ]
+            if visible_centers:
+                # Change our current destination to the semantic
+                # hit instead of the recorded original coord
+                # we use the shortest path
+                detection = min(visible_centers,key=lambda item: item.distance)
+                direction = pose.yaw + detection.angle
+                target = pose.position + detection.distance * np.array([np.cos(direction), np.sin(direction)])
 
+                # activity switch with our new target for control
+                self._activity = Activity.DROPPING_AT_RESCUE_CENTER
+                return MissionIntent(
+                    self._activity,
+                    target,
+                    MovementMode.DIRECT,
+                    grasper=1,
+                    face_target=True,
+                )
+
+            # If visibility is lost, resume planned return rather than
+            # continuing blindly toward a stale direct-approach target
+            self._activity = Activity.SEARCHING_RESCUE_CENTER
+            return MissionIntent(
+                self._activity,
+                self._return_approach,
+                MovementMode.PLANNED,
+                grasper=1,
+            )
+            
         return MissionIntent(Activity.STAND_BY)
 
 

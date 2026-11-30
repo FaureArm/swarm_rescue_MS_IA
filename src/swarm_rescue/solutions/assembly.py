@@ -68,13 +68,7 @@ def build_components(
         # )
 
         ## Mission Type ##
-        mission = MissionManager(
-            explorer,
-            frontier_arrival_px=config.FRONTIER_ARRIVAL_PX,
-            return_approach=config.RETURN_APPROACH,
-            release_distance_px=config.RELEASE_DISTANCE_PX,
-            return_facing_distance_px=config.RETURN_FACING_DISTANCE_PX,
-        )
+        mission = MissionManager(explorer,frontier_arrival_px=config.FRONTIER_ARRIVAL_PX)
 
     ## Localiser ##
     localisation = ScanMatchingEstimator()
