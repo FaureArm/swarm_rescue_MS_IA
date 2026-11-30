@@ -89,10 +89,12 @@ class ScanMatchingEstimator:
 
         if corrected_pose is None:
             self._ticks_without_scan_match += 1
-            if self._ticks_without_scan_match > 10:
-               self._pose_in_world = None
-               return None
+            # Keep the odometry seed so ICP can retry while control has no pose
+            # gives a longer lifetime in case of no ICP matches
             self._pose_in_world = predicted_pose
+
+            if self._ticks_without_scan_match > 10:
+                return None
         else:
             self._ticks_without_scan_match = 0
             self._pose_in_world = corrected_pose

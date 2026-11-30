@@ -56,16 +56,16 @@ def build_components(
     ## Mission Type and Explorer##
     if mission is None:
         ## Explorer ##
-        #explorer = FrontierExplorer(config.MINIMUM_CLUSTER_SIZE, config.MINIMUM_DISTANCE_PX)
+        explorer = FrontierExplorer(config.MINIMUM_CLUSTER_SIZE, config.MINIMUM_DISTANCE_PX)
 
-        explorer = RoomExplorer(
-            arrival_px=config.FRONTIER_ARRIVAL_PX,
-            clearance_px=config.CLEARANCE_PX,
-            frontier_fallback=FrontierExplorer(
-                minimum_cluster_size=15,
-                minimum_distance=0.0,
-            ),
-        )
+        # explorer = RoomExplorer(
+        #     arrival_px=config.FRONTIER_ARRIVAL_PX,
+        #     clearance_px=config.CLEARANCE_PX,
+        #     frontier_fallback=FrontierExplorer(
+        #         minimum_cluster_size=15,
+        #         minimum_distance=0.0,
+        #     ),
+        # )
 
         ## Mission Type ##
         mission = MissionManager(
