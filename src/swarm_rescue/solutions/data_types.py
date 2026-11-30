@@ -18,6 +18,7 @@ class Activity(Enum):
     GRASPING_WOUNDED = 2
     SEARCHING_RESCUE_CENTER = 3
     DROPPING_AT_RESCUE_CENTER = 4
+    RETURNING_HOME = 5
 
 
 class MotionReference(NamedTuple):

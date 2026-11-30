@@ -34,17 +34,18 @@ class MissionManager:
             self._return_approach = pose.position.copy()
 
         # -- Activity switching -------------------------
-        if self._activity is Activity.EXPLORING and world.wounded and not holding:
-            self._wounded_goal = world.wounded[0]
-            self._activity = Activity.GRASPING_WOUNDED
-
         if self._activity is Activity.GRASPING_WOUNDED and holding:
             self._activity = Activity.SEARCHING_RESCUE_CENTER
         
         elif self._activity in (Activity.SEARCHING_RESCUE_CENTER, Activity.DROPPING_AT_RESCUE_CENTER) and not holding:
-            self._activity = Activity.STAND_BY
+            self._wounded_goal = None
+            self._activity = self._activity = Activity.RETURNING_HOME
 
-
+        if (not holding and world.wounded and \
+            self._activity in (Activity.EXPLORING,Activity.RETURNING_HOME,Activity.STAND_BY)):
+            self._wounded_goal = min(world.wounded,key=lambda point: np.linalg.norm(point - pose.position))
+            self._activity = Activity.GRASPING_WOUNDED
+        
         # -- Exploration -------------------------
         if self._activity is Activity.EXPLORING:
             if world.frontier_revision != self._revision:
@@ -72,6 +73,16 @@ class MissionManager:
                 self._activity, self._wounded_goal, MovementMode.DIRECT,
                 grasper=1, face_target=True,
             )
+        
+        # -- Return home after delivery -------------------------
+        if self._activity is Activity.RETURNING_HOME:
+            return MissionIntent(
+                self._activity,
+                self._return_approach,
+                MovementMode.PLANNED,
+                grasper=0,
+            )
+
 
         # -- Returning victim to rescue center -------------------------
         if self._activity in (Activity.SEARCHING_RESCUE_CENTER, Activity.DROPPING_AT_RESCUE_CENTER):        
