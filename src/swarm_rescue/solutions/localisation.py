@@ -7,18 +7,51 @@ from swarm_rescue.simulation.ray_sensors.drone_semantic_sensor import DroneSeman
 class MeasuredState:
     def __init__(self):
         self._kf = KalmanFusion()
+        self.spawn_position = None
         self.position_ = None
         self.yaw_ = None
         self.velocity_ = np.zeros(2)
+        # PM TODO: dead-reckoning
+        self.next_goal = None
+        self.last_command = None
 
-    def update_estimate(self, position, yaw, velocity):
+
+    # PM TODO: dead-reckoning
+    def update_kinematics_with_command(self, last_command):
+        forward = last_command["forward"]
+        lateral = last_command["lateral"]
+
+        cosine, sine = np.cos(self.yaw_), np.sin(self.yaw_)
+
+        ux = forward * cosine - lateral * sine
+        uy = forward * sine + lateral * cosine
+
+        self.position_[0] = self.position_[0] + ux
+        self.position_[1] = self.position_[1] + uy
+
+
+    # PM TODO: dead-reckoning
+    def dead_reckoning(self, time_step):
+        # print(self.last_command)
+        self.update_kinematics_with_command(self.last_command)
+        # self.position_ = self.position_ + self.yaw_ * self.velocity_ * time_step
+
+
+    def update_estimate(self, time_step, position, yaw, velocity, ranges, angles):
         """Store the GPS, compass and velocity readings for this tick."""
-        self.yaw_ = yaw
 
-        # Application filtre Kalman
-        est = self._kf.step(position, velocity)
-        self.position_ = np.asarray(est[:2])
-        self.velocity_ = np.asarray(self._kf.velocity())
+        if position is None and yaw is None and velocity is None:
+            self.dead_reckoning(time_step)
+        else:
+            self.yaw_ = yaw
+
+            # Application filtre Kalman
+            est = self._kf.step(position, velocity)
+            self.position_ = np.asarray(est[:2])
+            self.velocity_ = np.asarray(self._kf.velocity())
+
+        if self.spawn_position is None:
+            self.spawn_position = self.position_
         return True
 
 
@@ -38,7 +71,7 @@ class SemanticState:
         Returns:
             tuple: _description_
         """
-        # compute victim position from drone position
+        
         POI_position = np.array([estimator.position_[0] + semantic_data.distance * np.cos(estimator.yaw_ + semantic_data.angle), 
                                 estimator.position_[1] + semantic_data.distance * np.sin(estimator.yaw_ + semantic_data.angle)])
         
@@ -71,7 +104,6 @@ class SemanticState:
                 elif (semantic_data.entity_type == DroneSemanticSensor.TypeEntity.RESCUE_CENTER and
                       self.rescue_center_position is None):
                     self.rescue_center_position = self.compute_POI_position(estimator, semantic_data)
-                    print(self.rescue_center_position)
 
         # PM: no more wounded identified - back to exploration
         if len(self.wounded_position_list) == 0:
