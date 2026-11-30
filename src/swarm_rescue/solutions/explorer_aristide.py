@@ -152,7 +152,8 @@ class Explorer_Aristide:
         self.saved_plan = (self.state, list(self.targets), list(self.route))
         self.state = "resume"
         self._set_targets([])
-        self.retour.start_forward(self.current, position, self.last_position)
+        # PM TODO : prefer reaching last known exploring position with A* path
+        # self.retour.start_forward(self.current, position, self.last_position)
         self._reset_progress()
         self.forward_active = False
 

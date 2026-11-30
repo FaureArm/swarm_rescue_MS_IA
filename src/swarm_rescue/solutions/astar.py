@@ -67,14 +67,6 @@ class AstarPlanner():
         # using an imported library
         start_cell = (int(world_frame_start_x), int(world_frame_start_y))
         goal_cell = (int(world_frame_goal_x), int(world_frame_goal_y))
-        # states = grid.classify_cells()
-        # if not (mask[start_cell] and mask[goal_cell]):
-        #     print("A* rejected an endpoint:",
-        #         "start", start, states[start_cell], mask[start_cell],
-        #         "base", goal, states[goal_cell], mask[goal_cell])
-        #     return None
-        # if not (mask[start_cell] and mask[goal_cell]):
-        #     return None
 
         if start_cell == goal_cell:
             if np.array_equal(start, goal):

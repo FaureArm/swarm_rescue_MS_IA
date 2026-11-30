@@ -47,13 +47,13 @@ class PDController:
         else:
             new_heading = self.compute_heading()
 
-        Activity
-        return {
+        command = {
             "forward": new_forward,
             "lateral": new_lateral,
             "rotation": new_heading,
             "grasper": new_grasper,
         }
+        return command
 
     # to avoid division by zero, wrap angles
     @staticmethod

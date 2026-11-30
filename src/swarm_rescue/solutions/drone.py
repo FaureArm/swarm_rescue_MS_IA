@@ -62,17 +62,21 @@ class RescueDrone(DroneAbstract):
 
     def control(self) -> CommandsDict:
 
+        #TODO: replace with a getter, so that we can apply kalman filtering later
+        ranges = self.lidar_values() 
+        angles = self.lidar_rays_angles() if ranges is not None else None
+
+        # PM TODO: dead-reckoning
+        elapsed_time = self.elapsed_timestep/self.elapsed_walltime
+
         # KALMAN filter
-        self.estimator.update_estimate(self.get_GPS(), self.get_yaw(), self.get_velocity())
+        self.estimator.update_estimate(elapsed_time, self.get_GPS(), self.get_yaw(), self.get_velocity(), ranges, angles)
 
         # Look for wounded person on the way
         self.semantic_state.update_semantic(self.estimator, self.semantic_values(), self.grasper.grasped_wounded_persons)
 
         self.planner.update_mission(self.semantic_state.rescue_center_position, self.semantic_state, self.grasper.grasped_wounded_persons)
         
-        #TODO: replace with a getter, so that we can apply kalman filtering later
-        ranges = self.lidar_values() 
-        angles = self.lidar_rays_angles() if ranges is not None else None
 
         # # PM TODO : Armand's mapper algorithm 
         self.mapper.update_lidar_map(self.estimator, self.semantic_state, ranges, angles)
@@ -108,7 +112,13 @@ class RescueDrone(DroneAbstract):
             return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
 
         # Direct-to-target flight until a working Navigator is introduced.
-        return self.controller.control(decision, self.estimator)
+        command = self.controller.control(decision, self.estimator)
+
+        # PM TODO: dead-reckoning
+        self.estimator.last_command = command
+        self.estimator.next_goal = decision.motion_reference.target
+
+        return command
 
     def get_GPS(self):
         """Update GPS

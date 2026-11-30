@@ -16,7 +16,7 @@ from swarm_rescue.solutions.localisation import MeasuredState, SemanticState
 
 # PM TODO : Armand's algorithm 
 EXPLORATION_THRESHOLD = 35.0 # exploration threshold
-APPROACHING_THRESHOLD = 100.0 # approaching rescue center threshold
+APPROACHING_THRESHOLD = 200.0 # approaching rescue center threshold
 DROPPING_THRESHOLD = 50.0 # dropping wounded person threshold
 RESCUE_THRESHOLD = 10.0 # rescue threshold
 MIN_CLUSTER_SIZE = 50
@@ -31,7 +31,7 @@ class GlobalPlanner:
         # Always init in exploration mode
         self.mission = ExplorationMission()
 
-    # PM : TODO add missions and args with new configurations
+    # PM TODO : add missions and args with new configurations
     # such as : EscortMission(Mission) - drones exploring by pair (1 Explore and 1 Escort) to identify kill zone for example
     # has_received_leader_ping: bool - get keep-alive signal from the escort leader (monitor kill-zone)
 
@@ -50,7 +50,10 @@ class GlobalPlanner:
             self.mission = DropMission(rescue_center_position)
 
         elif isinstance(self.mission, DropMission) and not has_graspered_wounded:
-            self.mission = StandBy()
+            self.mission = ResumingExplorationMission()
+
+        elif isinstance(self.mission, ResumingExplorationMission) and self.mission.is_ready:
+            self.mission = ExplorationMission()
 
         return True
 
@@ -95,7 +98,6 @@ class ExplorationMission(Mission):
     def __init__(self):
         self.goal = None
         self.motion_reference = None
-        self.resumed = False
 
     def update_goal(self, 
                     estimator:MeasuredState, 
@@ -122,12 +124,6 @@ class ExplorationMission(Mission):
 
         if estimator.position_ is None or path_follower is None:
             return MissionDecision(None, 0, Activity.EXPLORING)
-
-        # PM TODO : Aristide's algorithm 
-        if not self.resumed:
-            # Retour d'un secours : l'explorateur reprend là où il s'était arrêté.
-            explorer_aristide.resume()
-            self.resumed = True
 
         if explorer_aristide._track_progress(estimator.position_, estimator.yaw_):
             return MissionDecision(None, 0, Activity.EXPLORING)
@@ -262,8 +258,6 @@ class DropMission(Mission):
 
         distance = np.linalg.norm(self.goal - position)
 
-        print(distance)
-
         # PM TODO : Once approaching the rescue zone, disable A* path planner
         # fly directly to the rescue center in the basic way
         # first contact with rescue center
@@ -284,7 +278,7 @@ class DropMission(Mission):
             self.route_requested = True
 
             if not loaded:
-                print("No A* route to the rescue center")
+                # print("No A* route to the rescue center")
                 self.route_requested = False
                 # PM TODO : if fail to compute path, back to exploring to fall back again in RescueMode
                 return MissionDecision(MotionReference(position, None, None), 1, Activity.EXPLORING)
@@ -315,3 +309,60 @@ class StandBy(Mission):
         """
         return MissionDecision(MotionReference(estimator.position_, None, None), 0, Activity.STAND_BY)
 
+
+class ResumingExplorationMission(Mission):
+    """Refresh exploration goals when frontiers change or the goal is reached."""
+    def __init__(self):
+        self.goal = None
+        self.motion_reference = None
+        self.route_requested = False
+        self.is_ready = False
+        self.is_resume = False
+
+    def update_goal(self, 
+                    estimator:MeasuredState, 
+                    path_follower:PathFollower) -> MotionReference:
+        
+        return path_follower.update(estimator)
+
+    def decide(self, 
+               estimator:MeasuredState, 
+               semantic_state:SemanticState, # useless here
+
+               # PM TODO : Armand's mapper algorithm 
+               mapper:LidarMapper,
+               explorer:Explorer,
+               navigator:Navigator,
+
+                # PM TODO : Aristide's algorithm 
+                mapper_aristide:Mapper_Aristide,
+                explorer_aristide:Explorer_Aristide,
+
+                path_follower:PathFollower,
+                distances, angles) -> MissionDecision:
+
+        if estimator.position_ is None or path_follower is None:
+            return MissionDecision(None, 0, Activity.EXPLORING)
+
+        # PM TODO : Aristide's algorithm 
+        # Retour d'un secours : l'explorateur reprend là où il s'était arrêté.
+        if not self.is_resume:
+            explorer_aristide.resume()
+
+        self.is_ready = np.linalg.norm(explorer_aristide.last_position - estimator.position_) < EXPLORATION_THRESHOLD
+
+        if not self.route_requested:
+            
+            # PM TODO : Armand's algorithm 
+            # PM TODO : get back to the last exploring position through A* path
+            loaded = navigator.set_goal(mapper.occupancy_grid_, estimator.position_, explorer_aristide.last_position)            
+            self.route_requested = True
+
+            if not loaded:
+                print("No A* route to the rescue center")
+                self.route_requested = False
+                # PM TODO : if fail to compute path, drone is in clearance zone of the rescue center
+                # back to spawn position first and then
+                return MissionDecision(MotionReference(estimator.spawn_position, None, None), 1, Activity.EXPLORING)
+            
+        return MissionDecision(navigator.update(estimator), 1, Activity.EXPLORING)
