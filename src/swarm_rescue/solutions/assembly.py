@@ -6,7 +6,8 @@ from .control.interface import Control
 from .control.pd_controller import PDController
 from .localisation.estimator import MeasuredState
 from .localisation.interface import Localisation
-from .mission.exploration import FrontierExplorer
+from .mission.FrontierExploration import FrontierExplorer
+from .mission.RoomExplorer import RoomExplorer
 from .mission.interface import Mission
 from .mission.manager import MissionManager
 from .navigation.astar import AStarPlanner as DefaultPlanner
@@ -42,7 +43,7 @@ ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
 
 def build_components(
     map_size: tuple[int, int] | None, *, planner: PathPlanner | None = None,
-    mission: Mission | None = None, debug_plot: bool = False, heading_goal: float | None = None,
+    mission: Mission | None = None, debug_plot: bool = True, heading_goal: float | None = None,
 ) -> DroneComponents:
     
     """Build fresh per-drone components after map dimensions are available."""
@@ -55,8 +56,17 @@ def build_components(
     ## Mission Type and Explorer##
     if mission is None:
         ## Explorer ##
-        explorer = FrontierExplorer(config.MINIMUM_CLUSTER_SIZE, config.MINIMUM_DISTANCE_PX)
-        
+        #explorer = FrontierExplorer(config.MINIMUM_CLUSTER_SIZE, config.MINIMUM_DISTANCE_PX)
+
+        explorer = RoomExplorer(
+            arrival_px=config.FRONTIER_ARRIVAL_PX,
+            clearance_px=config.CLEARANCE_PX,
+            frontier_fallback=FrontierExplorer(
+                minimum_cluster_size=15,
+                minimum_distance=0.0,
+            ),
+        )
+
         ## Mission Type ##
         mission = MissionManager(
             explorer,
