@@ -52,15 +52,15 @@ class MapIntermediate01(MapAbstract):
 
         self._wounded_persons_pos = [(-310, -180)]
 
-        self._wounded_persons_pos += [(100, -180)]
+        #self._wounded_persons_pos += [(100, -180)]
 
-        self._wounded_persons_pos += [(-60, -20)]
+        #self._wounded_persons_pos += [(-60, -20)]
 
         self._wounded_persons_path = [[(-260, -170), (-360, -190)], ]
 
-        self._wounded_persons_path += [[(100, -150), (100, -200)], ]
+        #self._wounded_persons_path += [[(100, -150), (100, -200)], ]
 
-        self._wounded_persons_path += [[(-60, 0), (-60, -40)], ]
+        #self._wounded_persons_path += [[(-60, 0), (-60, -40)], ]
 
         self._number_wounded_persons = len(self._wounded_persons_pos)
         self._wounded_persons: List[WoundedPerson] = []
