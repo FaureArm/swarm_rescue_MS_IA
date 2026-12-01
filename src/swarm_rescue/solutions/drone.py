@@ -70,7 +70,21 @@ class RescueDrone(DroneAbstract):
         elapsed_time = self.elapsed_timestep/self.elapsed_walltime
 
         # KALMAN filter
-        self.estimator.update_estimate(elapsed_time, self.get_GPS(), self.get_yaw(), self.get_velocity(), ranges, angles)
+        #self.estimator.update_estimate(elapsed_time, self.get_GPS(), self.get_yaw(), self.get_velocity(), ranges, angles)
+
+        # SCAN MATCHING estimator
+        pose_available = self.estimator.update_estimate(
+            elapsed_time,
+            self.get_GPS(),
+            self.get_yaw(),
+            self.get_velocity(),
+            ranges,
+            angles,
+            odometry=self.odometer_values(),
+        )
+        if not pose_available:
+            return {"forward": 0.0,"lateral": 0.0,"rotation": 0.0,"grasper": int(bool(self.grasper.grasped_wounded_persons))}
+
 
         # Look for wounded person on the way
         self.semantic_state.update_semantic(self.estimator, self.semantic_values(), self.grasper.grasped_wounded_persons)

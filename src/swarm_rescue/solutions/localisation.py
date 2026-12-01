@@ -1,12 +1,13 @@
 import numpy as np
 from swarm_rescue.solutions.kalman import KalmanFusion
 from swarm_rescue.simulation.ray_sensors.drone_semantic_sensor import DroneSemanticSensor
-
+from .scan_matching_estimator import ScanMatchingEstimator, StateEstimate
 
 
 class MeasuredState:
     def __init__(self):
         self._kf = KalmanFusion()
+        self._scan_matching = ScanMatchingEstimator()
         self.spawn_position = None
         self.position_ = None
         self.yaw_ = None
@@ -37,19 +38,53 @@ class MeasuredState:
         # self.position_ = self.position_ + self.yaw_ * self.velocity_ * time_step
 
 
-    def update_estimate(self, time_step, position, yaw, velocity, ranges, angles):
+    def update_estimate( self, time_step, position, yaw, velocity, ranges, angles, *, odometry):
         """Store the GPS, compass and velocity readings for this tick."""
 
+        # estimate position purely based on latest thrusts commands
+        # to be used in case we genuinely have nothing around us (walls/GPS)
         if position is None and yaw is None and velocity is None:
             self.dead_reckoning(time_step)
+            position_estimate = None
         else:
-            self.yaw_ = yaw
+            # estimate pos with kf
+            kalman_position = self._kf.step(position, velocity)
+            position_estimate = None
 
-            # Application filtre Kalman
-            est = self._kf.step(position, velocity)
-            self.position_ = np.asarray(est[:2])
-            self.velocity_ = np.asarray(self._kf.velocity())
+            # checks
+            # we do this to avoid wrongfull re-anchoring
+            # of our scan matching in case of loss of GPS
+            if (
+                kalman_position is not None
+                and position is not None
+                and np.shape(position) == (2,)
+                and np.isfinite(position).all()
+                and yaw is not None
+                and np.isfinite(yaw)
+            ):
+                # hold our important info in a simple data struct
+                # pose is initially set as our kalmanf estimator as a fallback
+                position_estimate = StateEstimate(kalman_position, float(yaw), self._kf.velocity())
 
+        # we try scan matching
+        # if we dont have a pos_estimate, 
+        # it simply returns none
+        estimate = self._scan_matching.update(
+                                ranges=ranges,
+                                angles=angles,
+                                odometry=odometry,
+                                position_estimate=position_estimate,
+                            )
+
+        # fallback if couldnt apply scan matching
+        # fallback to kf if GPS available
+        if estimate is None:
+            self.position_ = self.yaw_ = self.velocity_ = None
+            return False
+        self.position_, self.yaw_, self.velocity_ = estimate
+
+        # keep in memory spawn position at init
+        # to be able to easily come back to finish point
         if self.spawn_position is None:
             self.spawn_position = self.position_
         return True
