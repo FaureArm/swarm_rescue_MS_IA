@@ -194,6 +194,7 @@ class DropMission(Mission):
         self.goal = goal
         self.is_first_mission = True
         self.route_requested = False
+        self.approach_target = None
     
     def decide(self, 
                estimator:MeasuredState, # useless here
@@ -233,9 +234,15 @@ class DropMission(Mission):
         # PM TODO : Once approaching the rescue zone, disable A* path planner
         # fly directly to the rescue center in the basic way
         # first contact with rescue center
-        if distance < APPROACHING_THRESHOLD:
-            navigator.clear()
-            return MissionDecision(MotionReference(self.goal, None, None), 1, Activity.DROPPING_AT_RESCUE_CENTER)
+        if self.approach_target is not None or distance < APPROACHING_THRESHOLD:
+            if self.approach_target is None:
+                navigator.clear()
+                # bug fix: we apply an offset of 15 pxl
+                # in the direction the drone is taking
+                # we calculate the vector and multiply it
+                offset = 15.0 * (self.goal - position) / max(distance, 1.0)
+                self.approach_target = self.goal + offset
+            return MissionDecision(MotionReference(self.approach_target, None, None),1,Activity.DROPPING_AT_RESCUE_CENTER)
 
         elif distance < DROPPING_THRESHOLD:
             navigator.clear()

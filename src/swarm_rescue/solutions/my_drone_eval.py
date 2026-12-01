@@ -48,9 +48,9 @@ def drone_components(*, heading_goal=None):
         "mapper_aristide": mapper_aristide,
         
         "path_follower": path_follower,
-        "navigator": Navigator(AstarPlanner(clearance_px = 20, 
+        "navigator": Navigator(AstarPlanner(clearance_px = 30, 
                                             max_speed = 10, 
-                                            min_speed = 10), 
+                                            min_speed = 3), 
                                 path_follower)
     }
 

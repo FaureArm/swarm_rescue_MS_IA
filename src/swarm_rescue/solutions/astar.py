@@ -87,7 +87,7 @@ class AstarPlanner():
             # NB: this is a temporary fix that only works
             # because of the aristide explo thing, since doesnt
             # reuse our modules. Not to keep for later
-            near_start = tuple(slice(max(0, index - 10), index + 11) for index in start_cell)
+            near_start = tuple(slice(max(0, index - 20), index + 21) for index in start_cell)
             mask[near_start] |= (states[near_start] == grid.FREE)
 
         if start_cell == goal_cell:
