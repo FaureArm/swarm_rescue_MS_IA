@@ -102,12 +102,12 @@ class RescueDrone(DroneAbstract):
         # self.mapper.update_occupancy_grid(self.true_position(), self.true_angle(), ranges, angles, self.elapsed_timestep)
 
         
-        if self.elapsed_timestep % 10 == 0:
-            self.debug_draw.plot_occupancy_grid(
-                self.navigator.path_planner,
-                start=self.estimator.position_,
-                goal=self.semantic_state.rescue_center_position,
-            )
+        # if self.elapsed_timestep % 10 == 0:
+        #     self.debug_draw.plot_occupancy_grid(
+        #         self.navigator.path_planner,
+        #         start=self.estimator.position_,
+        #         goal=self.semantic_state.rescue_center_position,
+        #     )
 
         # PM TODO : Aristide's mapper algorithm 
         self.explorer_aristide.scan(ranges, angles, self.estimator.position_, self.estimator.yaw_,

@@ -98,7 +98,7 @@ class SemanticState:
         self.rescue_center_distance = None
         self.saved_wounded_position = None
 
-        self.WOUNDED_DETECTION_THRESHOLD = 100
+        self.WOUNDED_DETECTION_THRESHOLD = 160
 
     def compute_POI_position(self, estimator:MeasuredState, semantic_data) -> tuple:
         """_summary_

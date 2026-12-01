@@ -49,7 +49,7 @@ class GlobalPlanner:
             self.mission = DropMission(rescue_center_position)
 
         elif isinstance(self.mission, DropMission) and not has_graspered_wounded:
-            self.mission = ExplorationMission()
+            self.mission = StandBy()
 
         # elif isinstance(self.mission, ResumingExplorationMission) and self.mission.is_resume:
         #     self.mission = ExplorationMission()
