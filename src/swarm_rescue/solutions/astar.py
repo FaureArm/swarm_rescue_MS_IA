@@ -69,6 +69,27 @@ class AstarPlanner():
         start_cell = (int(world_frame_start_x), int(world_frame_start_y))
         goal_cell = (int(world_frame_goal_x), int(world_frame_goal_y))
 
+        ## basic rough patch to allow starting in clearance zone
+
+        # if the goal is in a clearance zone, then not much we can do
+        if not mask[goal_cell]:
+            return None
+
+        # if start is in a clearance zone, less of an issue
+        # so we try to work around that
+        if not mask[start_cell]:
+            states = grid.classify_cells()
+            if states[start_cell] != grid.FREE:
+                return None
+
+            # find nearby cells that might be free and use
+            # one of these as a starting point instead
+            # NB: this is a temporary fix that only works
+            # because of the aristide explo thing, since doesnt
+            # reuse our modules. Not to keep for later
+            near_start = tuple(slice(max(0, index - 10), index + 11) for index in start_cell)
+            mask[near_start] |= (states[near_start] == grid.FREE)
+
         if start_cell == goal_cell:
             if np.array_equal(start, goal):
                 self.current_route = start[None, :]
