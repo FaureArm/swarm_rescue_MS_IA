@@ -1,83 +1,3 @@
-"""
-kalman.py : filtre de Kalman "fusion" pour l'estimation de position du drone.
-
-Ce module est le filtre qui a gagné l'expérience « lignes droites » du
-notebook Test_Kalman_lignes_droites.ipynb (MSE en mouvement ~38 px² contre
-~53 px² pour le GPS brut, seed 42, gain ~28 %). Il n'a aucune dépendance
-au simulateur : seulement numpy. On peut donc l'appeler depuis n'importe
-quelle classe de drone du dossier solutions/, ou le tester seul.
-
-Principe (filtre à état augmenté, méthode Bryson-Henrikson) :
-
-    état    X = [x, y, vx, vy, bx, by]
-    position et vitesse à modèle constant (Px = Px + Vx*dt)
-    biais GPS (bx, by) modélisé en auto-régressif d'ordre 1 :
-        b_t = PHI * b_{t-1} + w_t
-
-    Le bruit du GPS du simulateur est auto-régressif d'ordre 1 (dérive,
-    correlation temporelle), PAS blanc : c'est modélisé par les états de
-    biais. La mesure GPS observe alors position + biais.
-
-    La vitesse mesurée par l'odomètre + le compas (drone.measured_velocity(),
-    en px/pas) observe directement [vx, vy], indépendamment du biais GPS :
-    elle rend la vitesse observable et le filtre identifiable.
-
-    Bruit de la vitesse mesurée (point clé, cf. l'expérience) : la distance
-    odométrique est excellente (bruit blanc ~0.2 px/pas), mais la direction
-    cumule l'angle odomètre (8°, blanc) et le compas (4°, AR(1)), soit
-    ~0.156 rad RMS : l'erreur latérale vaut ~0.156 * |v| px/pas, donc
-    proportionnelle à la vitesse. Un sigma fixe (0.4 px/pas calibré sur un
-    drone immobile) rend le filtre pire que le GPS brut dès 30 px/pas.
-    D'où la variance adaptative recalculée à chaque pas :
-
-        sigma_v² = SIGMA_VEL_MIN² + (KANG * |v_mes|)²
-
-Interface principale :
-
-    kf = KalmanFusion()
-    pos = kf.step(gps, v_meas)   # -> np.array([x, y]) ou None
-
-    gps    : ping GPS bruité, array-like [x, y] en px, ou None.
-    v_meas : vitesse mesurée, array-like [vx, vy] en px/pas, ou None.
-
-    - GPS seul dispo  : correction GPS uniquement (mode dégradé) ;
-    - odomètre seul   : prédiction + correction vitesse uniquement
-                        (odométrie : utile dans une zone sans GPS, la
-                        covariance de position croît à chaque pas) ;
-    - rien du tout    : prédiction seule ;
-    - jamais initialisé et pas de GPS : renvoie None.
-
-Utilisation typique dans une classe de drone (cf. control() ci-dessous) :
-
-    from swarm_rescue.solutions.kalman import KalmanFusion
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.kalman = KalmanFusion()
-
-    def control(self):
-        self.position_estimate_ = self.kalman.step(
-            self.measured_gps_position(),   # ping GPS bruité, px
-            self.measured_velocity(),       # px/pas, odomètre + compas
-        )
-        # ... puis commander le drone sur self.position_estimate_
-        # au lieu du GPS brut.
-
-On peut aussi utiliser kf.step_sensors(drone), qui lit seul les deux
-capteurs du drone passé en argument.
-
-Ne jamais utiliser true_position() dans control() : interdit par le garde
-du simulateur (TrueStateAccessError). Ce filtre n'utilise QUE les
-capteurs bruités, il respecte donc la règle.
-
-Chiffres de référence (expérience lignes droites, seed 42, MSE position
-en mouvement, seuil 0.5 px/pas) :
-    GPS brut        53.0 px²
-    KF basique      56.6 px²
-    KF augmenté     53.3 px²
-    KF fusion       38.3 px²   <- ce filtre
-"""
-
 import numpy as np
 
 __all__ = ["KalmanFusion"]
@@ -87,9 +7,8 @@ class KalmanFusion:
     """
     Filtre de Kalman à état augmenté + fusion odomètre (GPS AR(1)).
 
-    État : [x, y, vx, vy, bx, by] en px et px/pas (dt = 1 pas de simulateur).
-    La position estimée est la partie [x, y] : le filtre retranche le biais
-    GPS tout seul.
+    Matrice État : [x, y, vx, vy, bx, by] 
+    La position estimée est la partie [x, y]
 
     Paramètres des capteurs du simulateur (cf. drone_sensors.py) :
         PHI = 0.98, std stationnaire GPS 5 px/axe ;
@@ -97,14 +16,13 @@ class KalmanFusion:
         compas : AR(1), std 4°.
     """
 
-    # --- paramètres du filtre (valeurs validées sur 3 seeds, nov. 2026) ---
+    # --- paramètres du filtre ---
     PHI = 0.98  # paramètre AR(1) du bruit GPS du simulateur
     SIGMA_GPS = 5.0  # std stationnaire du bruit GPS (px)
     SIGMA_ACCEL = 4.0  # bruit d'accélération du modèle (px/pas²) :
     # accélérations réelles jusqu'à ~6 px/pas² (F=300, m=50)
     SIGMA_VEL_MIN = 0.2  # bruit blanc de la distance odomètre (px/pas)
     KANG = 0.156  # erreur de direction RMS de la vitesse mesurée (rad)
-    # = sqrt((8°)² + (4°)²) ≈ 0.156
 
     _DIM = 6
 
