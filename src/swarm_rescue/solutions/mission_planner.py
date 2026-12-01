@@ -17,8 +17,7 @@ from swarm_rescue.solutions.localisation import MeasuredState, SemanticState
 # PM TODO : Armand's algorithm 
 EXPLORATION_THRESHOLD = 35.0 # exploration threshold
 APPROACHING_THRESHOLD = 200.0 # approaching rescue center threshold
-DROPPING_THRESHOLD = 50.0 # dropping wounded person threshold
-RESCUE_THRESHOLD = 10.0 # rescue threshold
+DROPPING_THRESHOLD = 75.0 # dropping wounded person threshold
 MIN_CLUSTER_SIZE = 50
 MIN_DISTANCE = 50.0
 
@@ -50,10 +49,10 @@ class GlobalPlanner:
             self.mission = DropMission(rescue_center_position)
 
         elif isinstance(self.mission, DropMission) and not has_graspered_wounded:
-            self.mission = ResumingExplorationMission()
-
-        elif isinstance(self.mission, ResumingExplorationMission) and self.mission.is_ready:
             self.mission = ExplorationMission()
+
+        # elif isinstance(self.mission, ResumingExplorationMission) and self.mission.is_resume:
+        #     self.mission = ExplorationMission()
 
         return True
 
@@ -138,39 +137,11 @@ class ExplorationMission(Mission):
                                     lookahead=80.0,
                                     gain=0.05,
                                     max_pos=5.0,
-                                    max_vel=10,)
+                                    max_vel=5,)
             
             self.motion_reference = self.update_goal(estimator, path_follower)
 
         return MissionDecision(self.motion_reference, 0, Activity.EXPLORING)
-
-        # # PM TODO : Armand's algorithm 
-        # need_waypoint_update = (
-        #     self.goal is not None
-        #     and np.linalg.norm(self.goal - estimator.position_) < EXPLORATION_THRESHOLD
-        # )
-        
-        # if self.goal is None or need_waypoint_update:
-        #     position = estimator.position_
-        #     candidates = explorer.update_frontier_waypoints(
-        #         position, minimum_cluster_size=MIN_CLUSTER_SIZE,
-        #         minimum_distance=MIN_DISTANCE,
-        #     )
-
-        #     if len(candidates) == 0:
-        #         return MissionDecision(None, 0, Activity.EXPLORING)
-
-        #     index = np.argmin(np.linalg.norm(candidates - position, axis=1))
-        #     self.goal = candidates[index]
-
-        #     explorer.journey.append(self.goal.copy())
-
-        #     path_follower.set_path(
-        #         [Waypoint(*position, 5, None), Waypoint(*self.goal, 0.0, None)],
-        #         lookahead=15.0, gain=0.05, max_pos=5.0, max_vel=0.1,
-        #     )
-
-        # return MissionDecision(path_follower.update(estimator), 0, Activity.EXPLORING)
 
 
     
@@ -185,7 +156,8 @@ class RescueMission(Mission):
         """
         
         if(len(semantic_state.wounded_position_list) > 0):
-            self.goal = semantic_state.wounded_position_list[-1]
+            semantic_state.saved_wounded_position = semantic_state.wounded_position_list.pop(-1)
+            self.goal = semantic_state.saved_wounded_position
 
         # PM TODO : set speed to None when approaching wounded
         # to use the previous PD controller method
@@ -269,7 +241,6 @@ class DropMission(Mission):
             navigator.clear()
             return MissionDecision(MotionReference(self.goal, None, None), 0, Activity.DROPPING_AT_RESCUE_CENTER)
         
-
         if not self.route_requested:
             
             # PM TODO : get back to the spawn position through A* path
@@ -278,7 +249,7 @@ class DropMission(Mission):
             self.route_requested = True
 
             if not loaded:
-                # print("No A* route to the rescue center")
+                print("No A* route to the rescue center")
                 self.route_requested = False
                 # PM TODO : if fail to compute path, back to exploring to fall back again in RescueMode
                 return MissionDecision(MotionReference(position, None, None), 1, Activity.EXPLORING)
@@ -287,7 +258,6 @@ class DropMission(Mission):
 
 
 
-        
 class StandBy(Mission):
     """Stop the drone at its last position."""
 
@@ -316,7 +286,6 @@ class ResumingExplorationMission(Mission):
         self.goal = None
         self.motion_reference = None
         self.route_requested = False
-        self.is_ready = False
         self.is_resume = False
 
     def update_goal(self, 
@@ -349,20 +318,31 @@ class ResumingExplorationMission(Mission):
         if not self.is_resume:
             explorer_aristide.resume()
 
-        self.is_ready = np.linalg.norm(explorer_aristide.last_position - estimator.position_) < EXPLORATION_THRESHOLD
+        # PM TODO : to remove when drone cooperation will be implemented
+        if semantic_state.saved_wounded_position is not None:
+            position_to_reach = semantic_state.saved_wounded_position
 
-        if not self.route_requested:
-            
-            # PM TODO : Armand's algorithm 
-            # PM TODO : get back to the last exploring position through A* path
-            loaded = navigator.set_goal(mapper.occupancy_grid_, estimator.position_, explorer_aristide.last_position)            
-            self.route_requested = True
+            # PM TODO : flag to swtich from resuming to exploration in planner./update_mission
+            self.is_resume = np.linalg.norm(position_to_reach - estimator.position_) < EXPLORATION_THRESHOLD
 
-            if not loaded:
-                print("No A* route to the rescue center")
-                self.route_requested = False
-                # PM TODO : if fail to compute path, drone is in clearance zone of the rescue center
-                # back to spawn position first and then
-                return MissionDecision(MotionReference(estimator.spawn_position, None, None), 1, Activity.EXPLORING)
+            if not self.route_requested:
+                # PM TODO : Armand's algorithm 
+                # PM TODO : get back to the last exploring position through A* path
+                loaded = navigator.set_goal(mapper.occupancy_grid_, estimator.position_, position_to_reach)            
+                self.route_requested = True
+
+                if not loaded:
+                    print("No A* route to the rescue center")
+                    self.route_requested = False
+                    # PM TODO : if fail to compute path, drone is in clearance zone of the rescue center
+                    # back to spawn position first and then
+                    return MissionDecision(MotionReference(position_to_reach, None, None), 1, Activity.EXPLORING)
+                
+                #position_to_reach = semantic_state.wounded_position_list.clear()
+                
+                return MissionDecision(navigator.update(estimator), 1, Activity.EXPLORING)
             
-        return MissionDecision(navigator.update(estimator), 1, Activity.EXPLORING)
+        # PM TODO : default cases
+            return MissionDecision(MotionReference(position_to_reach, None, None), 1, Activity.EXPLORING)
+
+        return MissionDecision(MotionReference(estimator.spawn_position, None, None), 1, Activity.EXPLORING)

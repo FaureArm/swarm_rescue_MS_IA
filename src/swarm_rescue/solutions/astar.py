@@ -44,6 +44,7 @@ class AstarPlanner():
     def get_traversable_mask(self, grid: OccupancyGrid) -> np.ndarray:
         return build_traversable_mask(grid, clearance_px=self.clearance_px)
 
+
     def plan_path(self, grid: OccupancyGrid, start: np.ndarray, goal: np.ndarray) -> np.ndarray | None:
         """Return world-coordinate waypoints, or None if no route exists"""
         self.current_route = None
@@ -78,12 +79,13 @@ class AstarPlanner():
         # NB: our mask uses [x, y]but the imported library reads 
         # its matrix as [y, x], so we need to switch
         search_grid = Grid(matrix=mask.T)
-        finder = AStarFinder(diagonal_movement=DiagonalMovement.only_when_no_obstacle)
+        finder = AStarFinder()
         nodes, _ = finder.find_path(
             search_grid.node(*start_cell),
             search_grid.node(*goal_cell),
             search_grid,
         )
+        
         if not nodes:
             return None
 

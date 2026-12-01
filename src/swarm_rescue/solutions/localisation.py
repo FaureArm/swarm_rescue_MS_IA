@@ -95,6 +95,10 @@ class SemanticState:
         self.has_found_wounded = False
         self.wounded_position_list = []
         self.rescue_center_position = None
+        self.rescue_center_distance = None
+        self.saved_wounded_position = None
+
+        self.WOUNDED_DETECTION_THRESHOLD = 100
 
     def compute_POI_position(self, estimator:MeasuredState, semantic_data) -> tuple:
         """_summary_
@@ -126,7 +130,7 @@ class SemanticState:
                 if (semantic_data.entity_type == DroneSemanticSensor.TypeEntity.WOUNDED_PERSON):
 
                     # if that's the first time this victim is discovered
-                    if not self.has_found_wounded:
+                    if not self.has_found_wounded and semantic_data.distance < self.WOUNDED_DETECTION_THRESHOLD:
                         self.has_found_wounded = True
 
                     wounded_position = self.compute_POI_position(estimator, semantic_data)
@@ -137,7 +141,9 @@ class SemanticState:
                     self.wounded_position_list.append(wounded_position)
 
                 elif (semantic_data.entity_type == DroneSemanticSensor.TypeEntity.RESCUE_CENTER and
-                      self.rescue_center_position is None):
+                      (self.rescue_center_position is None or 
+                       semantic_data.distance < self.rescue_center_distance)):
+                    self.rescue_center_distance = semantic_data.distance
                     self.rescue_center_position = self.compute_POI_position(estimator, semantic_data)
 
         # PM: no more wounded identified - back to exploration
