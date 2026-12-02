@@ -2,7 +2,7 @@ import numpy as np
 
 from ..data_types import MovementMode, MotionReference, NavigationResult, NavigationStatus
 from .interface import NavigationContext, PathPlanner, Tracking
-from .traversability import build_traversable_mask, segment_is_traversable
+from .traversability import build_traversal_costs, segment_is_traversable
 from .waypoints import WaypointProfile
 
 
@@ -62,12 +62,20 @@ class Navigator:
         return NavigationResult(NavigationStatus.FOLLOWING, motion, self._route, self._mask)
 
     def _plan(self, grid, start, goal, tick):
+        # var init
         self._grid, self._goal = grid, goal.copy()
         self._last_attempt = tick
         self._route = None
-        self._mask = build_traversable_mask(grid, clearance_px=self._clearance)
+
+        ## build our mask based on cost
+        # get the cell cost
+        cell_costs = build_traversal_costs(grid, clearance_px=self._clearance, clearance_cost=8)
+        cell_costs.flags.writeable = False
+        # obstacles are cost = 0 so we dont keep those
+        self._mask = cell_costs > 0
         self._mask.flags.writeable = False
-        route = self._planner.plan_path(grid, start, goal, traversable=self._mask)
+        route = self._planner.plan_path(grid, start, goal, traversable=cell_costs)
+
         if route is None:
             return
 

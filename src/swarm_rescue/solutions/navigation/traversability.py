@@ -5,8 +5,24 @@ from skimage.morphology import isotropic_dilation
 from ..world.grid import OccupancyGrid
 
 
-# this function remains the same for everyone, so
-# we keep it outside of path algo for now
+# assign a cost to traversable cells
+# blocked cells are not traversable
+# for now we keep a clearance zone to
+# which we set a fix heavy cost
+#later we should apply a gradual cost based on distance to walls
+def build_traversal_costs(
+    grid: OccupancyGrid, *, clearance_px: float, clearance_cost: int,
+) -> np.ndarray:
+    if clearance_cost < 1:
+        raise ValueError("clearance_cost must be at least 1")
+    
+    # find free cells and apply our 
+    # clearance  zone to those concerned
+    free = grid.classify_cells() == grid.FREE
+    outside_clearance = build_traversable_mask(grid, clearance_px=clearance_px)
+    return np.where(free, np.where(outside_clearance, 1, clearance_cost), 0)
+
+
 def build_traversable_mask(
     grid: OccupancyGrid, *, clearance_px: float = 15.0,
 ) -> np.ndarray:
@@ -40,3 +56,4 @@ def segment_is_traversable(grid, mask, start, goal) -> bool:
         and mask[xs[1:], ys[:-1]].all()
         and mask[xs[:-1], ys[1:]].all()
     )
+
