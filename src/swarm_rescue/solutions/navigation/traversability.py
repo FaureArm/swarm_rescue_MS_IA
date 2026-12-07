@@ -31,17 +31,40 @@ def build_traversable_mask(
     if not np.isfinite(clearance_px) or clearance_px < 0:
         raise ValueError("clearance_px must be finite and nonnegative")
 
+    # we check only free cells to avoid 
+    # useless computation
     states = grid.classify_cells()
-    occupied = states == grid.OCCUPIED
+    free = states == grid.FREE
+
+    # check if there are any free cells
+    free_x = np.flatnonzero(free.any(axis=1))
+    if free_x.size == 0:
+        return free
+    free_y = np.flatnonzero(free.any(axis=0))
+
+    # find the smallest rectangle that contains every 
+    # known-free cell in the occupancy grid
+    # this cropping allows us to massively save on computation time when the map is large and the free space is small
+    halo = int(np.ceil(clearance_px))
+    width, height = states.shape
+    x_start = max(0, int(free_x[0]) - halo)
+    x_stop = min(width, int(free_x[-1]) + halo + 1)
+    y_start = max(0, int(free_y[0]) - halo)
+    y_stop = min(height, int(free_y[-1]) + halo + 1)
+    crop = np.s_[x_start:x_stop, y_start:y_stop]
+
+    # now we can check the occupancy of the cropped area 
+    # and apply the clearance zone
+    occupied = states[crop] == grid.OCCUPIED
 
     # add the clearance to make sure the drone doesnt hit walls
     padded_obstacles = np.pad(occupied, 1, constant_values=True)
     # we use an already existing library for this, makes things simpler
     inflated_obstacles = isotropic_dilation(padded_obstacles, radius=clearance_px)
-    clearance_zone = ~inflated_obstacles[1:-1, 1:-1] #remove padding and flip booleans
+    free[crop] &= ~inflated_obstacles[1:-1, 1:-1] #remove padding and flip booleans
 
     # return cells that are free and touside clearance zone
-    return (states == grid.FREE) & clearance_zone
+    return free
 
 
 def segment_is_traversable(grid, mask, start, goal) -> bool:
