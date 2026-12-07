@@ -18,7 +18,7 @@ def build_traversal_costs(
     
     # find free cells and apply our 
     # clearance  zone to those concerned
-    free = grid.classify_cells() == grid.FREE
+    free, _, _ = grid.classification_masks()
     outside_clearance = build_traversable_mask(grid, clearance_px=clearance_px)
     return np.where(free, np.where(outside_clearance, 1, clearance_cost), 0)
 
@@ -33,8 +33,8 @@ def build_traversable_mask(
 
     # we check only free cells to avoid 
     # useless computation
-    states = grid.classify_cells()
-    free = states == grid.FREE
+    free, occupied_mask, _ = grid.classification_masks()
+    free = free.copy()
 
     # check if there are any free cells
     free_x = np.flatnonzero(free.any(axis=1))
@@ -46,7 +46,7 @@ def build_traversable_mask(
     # known-free cell in the occupancy grid
     # this cropping allows us to massively save on computation time when the map is large and the free space is small
     halo = int(np.ceil(clearance_px))
-    width, height = states.shape
+    width, height = free.shape
     x_start = max(0, int(free_x[0]) - halo)
     x_stop = min(width, int(free_x[-1]) + halo + 1)
     y_start = max(0, int(free_y[0]) - halo)
@@ -55,7 +55,7 @@ def build_traversable_mask(
 
     # now we can check the occupancy of the cropped area 
     # and apply the clearance zone
-    occupied = states[crop] == grid.OCCUPIED
+    occupied = occupied_mask[crop]
 
     # add the clearance to make sure the drone doesnt hit walls
     padded_obstacles = np.pad(occupied, 1, constant_values=True)

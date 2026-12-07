@@ -32,6 +32,15 @@ class OccupancyGrid:
         self.log_odd_plus = pos_hit_increment
         self.log_odd_minus = neg_hit_increment
 
+        # we use these masks to avoid recomputing the
+        # classification of cells every time we need it
+        self.free_mask = np.zeros(self.log_odds.shape, dtype=bool)
+        self.occupied_mask = np.zeros(self.log_odds.shape, dtype=bool)
+        self.unknown_mask = np.ones(self.log_odds.shape, dtype=bool)
+        # attribute to track if the classification masks 
+        # need to be recomputed
+        self.classification_needs_refresh = False
+
     def update_log_odds(self, x, y, pos_hit, timestep):
         """Update evidence and observation time for valid cells."""
         if not np.isfinite(timestep) or timestep < 0:
@@ -60,6 +69,7 @@ class OccupancyGrid:
             self.MAX_LOG_ODDS,
         )
         self.last_observed[indices] = timestep
+        self.classification_needs_refresh = True
 
         return True
 
@@ -90,29 +100,50 @@ class OccupancyGrid:
 
         return grid_x, grid_y, in_bounds
 
+    def classification_masks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return read-only views of the free, occupied and unknown masks"""
+        free = self.free_mask
+        occupied = self.occupied_mask
+        unknown = self.unknown_mask
+
+        if self.classification_needs_refresh:
+            # we use the last observed time to determine which cells are unknown
+            # this allows us to avoid recomputing the classification of cells 
+            # at every timestep, even when not needed
+            np.isfinite(self.last_observed, out=unknown)
+            np.less(self.log_odds, self.FREE_THRESHOLD, out=free)
+            np.greater(self.log_odds, self.OCCUPIED_THRESHOLD, out=occupied)
+            free &= unknown
+            occupied &= unknown
+            np.logical_not(unknown, out=unknown)
+            self.classification_needs_refresh = False
+
+        masks = free.view(), occupied.view(), unknown.view()
+        for mask in masks:
+            mask.flags.writeable = False
+        return masks
+
     def classify_cells(self):
         """Label unseen cells UNKNOWN and observed, ambiguous cells UNCERTAIN."""
+        free, occupied, unknown = self.classification_masks()
         states = np.full(
             self.log_odds.shape,
             self.UNKNOWN,
             dtype=np.uint8,
         )
 
-        observed = np.isfinite(self.last_observed)
-        states[observed] = self.UNCERTAIN
-        states[observed & (self.log_odds < self.FREE_THRESHOLD)] = self.FREE
-        states[observed & (self.log_odds > self.OCCUPIED_THRESHOLD)] = self.OCCUPIED
+        states[free] = self.FREE
+        states[occupied] = self.OCCUPIED
+        states[unknown] = self.UNKNOWN
 
         return states
 
 
     def frontier_mask(self):
         """Return unknown cells adjacent to free space using four neighbors."""
-        states = self.classify_cells()
 
         # create boolean arrays of same size as occupancy grid
-        free = states == self.FREE
-        unknown = states == self.UNKNOWN
+        free, _, unknown = self.classification_masks()
 
         # create an all-False boolean array with the same shape as the grid
         has_free_neighbor = np.zeros_like(free)

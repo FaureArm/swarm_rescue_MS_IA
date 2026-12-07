@@ -23,13 +23,14 @@ SIZE = (220, 180)
 
 
 class KnownWorld:
-    def __init__(self, *, wall=False):
-        self.grid = OccupancyGrid(*SIZE)
-        self.grid.log_odds.fill(self.grid.MIN_LOG_ODDS)
-        self.grid.last_observed.fill(0)
+    def __init__(self, *, wall=False, half_observed=False):
+        self.grid = OccupancyGrid(*SIZE, pos_hit_increment=1.0)
+        observed_width = self.grid.width // 2 if half_observed else self.grid.width
+        x = np.arange(observed_width)[:, None] - self.grid.width // 2
+        y = np.arange(self.grid.height) - self.grid.height // 2
+        self.grid.update_log_odds(x, y, pos_hit=False, timestep=0)
         if wall:
-            x, y, _ = self.grid.world_to_grid(0, np.arange(-35, 36))
-            self.grid.log_odds[x, y] = self.grid.MAX_LOG_ODDS
+            self.grid.update_log_odds(0, np.arange(-35, 36), pos_hit=True, timestep=0)
         self.wounded = ()
         self.rescue_center = None
 
@@ -63,9 +64,9 @@ def flight(monkeypatch):
 
         drone = RescueDrone(build_components=factory)
 
-        def tick(timestep, *, position=START, holding=False, yaw=0.0):
+        def tick(timestep, *, position=START, holding=False, yaw=0.0, detections=()):
             drone.read_observations = lambda: Observations(
-                timestep, position, yaw, np.zeros(2), None, None,
+                timestep, position, yaw, np.zeros(2), None, None, detections,
                 holding_wounded=holding,
             )
             return drone.control()
@@ -123,9 +124,9 @@ def test_route_reused_then_replanned_on_new_goal(flight):
 
 def test_pickup_blocked_return_and_release(flight):
     planner = CountingStraightLinePlanner()
-    world = KnownWorld()
+    world = KnownWorld(wall=True)
     world.wounded = (np.array([-52.0, 0.0]),)
-    world.rescue_center = np.array([350.0, 130.0])
+
     class ExactPose:
         def update(self, drone):
             sample = drone.tick_observations
@@ -139,19 +140,24 @@ def test_pickup_blocked_return_and_release(flight):
     assert drone.intent.activity is Activity.GRASPING_WOUNDED
     assert planner.calls == 0  # Close approach requests direct movement.
 
-    commands = tick(1, holding=True)
+    commands = tick(1, position=GOAL, holding=True)
     assert drone.intent.activity is Activity.SEARCHING_RESCUE_CENTER
     assert drone.navigation_result.status is NavigationStatus.BLOCKED
     assert commands == dict(forward=0.0, lateral=0.0, rotation=0.0, grasper=1)
-    assert tick(2, holding=True)["grasper"] == 1
+    assert tick(2, position=GOAL, holding=True)["grasper"] == 1
     assert planner.calls == 1
 
-    assert tick(3, holding=True, yaw=None)["grasper"] == 1
+    assert tick(3, position=GOAL, holding=True, yaw=None)["grasper"] == 1
     assert drone.pose is None
-    assert tick(4, holding=True, position=world.rescue_center)["grasper"] == 0
+    detections = (Detection(ObjectKind.RESCUE_CENTER, 15.0, 0.0),)
+    assert tick(4, position=GOAL, holding=True, detections=detections)["grasper"] == 1
     assert drone.intent.activity is Activity.DROPPING_AT_RESCUE_CENTER
-    assert tick(5, position=world.rescue_center)["grasper"] == 0
-    assert drone.intent.activity is Activity.STAND_BY
+    assert drone.intent.mode is MovementMode.DIRECT
+
+    world.wounded = ()
+    assert tick(5, position=GOAL)["grasper"] == 0
+    assert drone.intent.activity is Activity.RETURNING_HOME
+    np.testing.assert_array_equal(drone.intent.destination, START)
 
 
 def test_real_world_and_estimator_handle_missing_and_valid_observations(monkeypatch):
@@ -191,17 +197,11 @@ def test_visualization_consumes_results_from_straight_line_planner(flight, monke
 
 
 def test_frontier_mission_requests_planned_movement(flight):
-    world = KnownWorld()
-    # Publish a long observed boundary to exercise real frontier clustering and selection.
-    world.grid.last_observed[world.grid.width // 2:, :] = -np.inf
-    world.grid.log_odds[world.grid.width // 2:, :] = 0.0
-
     class FrontierWorld(KnownWorld):
         def update(self, drone):
             return WorldView(self.grid, self.grid.frontier_mask(), 1)
 
-    frontier_world = FrontierWorld()
-    frontier_world.grid = world.grid
+    frontier_world = FrontierWorld(half_observed=True)
     planner = CountingStraightLinePlanner()
     drone, tick = flight(frontier_world, planner=planner)
     tick(0)
