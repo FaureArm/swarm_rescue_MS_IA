@@ -43,7 +43,7 @@ ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
 
 def build_components(
     map_size: tuple[int, int] | None, *, planner: PathPlanner | None = None,
-    mission: Mission | None = None, debug_plot: bool = True, heading_goal: float | None = None,
+    mission: Mission | None = None, debug_plot: bool = False, heading_goal: float | None = None,
 ) -> DroneComponents:
     
     """Build fresh per-drone components after map dimensions are available."""
