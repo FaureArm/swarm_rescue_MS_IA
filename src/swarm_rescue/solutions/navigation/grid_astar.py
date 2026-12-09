@@ -14,40 +14,44 @@ from ..world.grid import OccupancyGrid
 
 _DIAGONAL_LENGTH = sqrt(2)
 _MOVES = (
-    (0, -1, 1.0), (1, 0, 1.0), (0, 1, 1.0), (-1, 0, 1.0),
-    (-1, -1, _DIAGONAL_LENGTH), (1, -1, _DIAGONAL_LENGTH),
-    (1, 1, _DIAGONAL_LENGTH), (-1, 1, _DIAGONAL_LENGTH),
+    (0, -1), (1, 0), (0, 1), (-1, 0),
+    (-1, -1), (1, -1), (1, 1), (-1, 1),
 )
 
 
-def _octile_distance(x: int, y: int, goal_x: int, goal_y: int) -> float:
+def _octile_priority(
+    x: int, y: int, goal_x: int, goal_y: int, cardinal_weight: int = 0, diagonal_weight: int = 0,
+) -> float:    
     """Tell the seach how far away the goal is from a given cell."""
     dx, dy = abs(goal_x - x), abs(goal_y - y)
-    return max(dx, dy) + (_DIAGONAL_LENGTH - 1.0) * min(dx, dy)
+    diagonal_steps = min(dx, dy)
+    cardinal_steps = max(dx, dy) - diagonal_steps
+    return (cardinal_weight + cardinal_steps + _DIAGONAL_LENGTH * (diagonal_weight + diagonal_steps))
 
 
 def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
     ) -> list[tuple[int, int]] | None:
-    """ Specialized A* implementation for grid-based navigation. 
-    Returns a list of grid coordinates from start to goal, or None if no path exists. """
+    """Specialized A* implementation for grid-based navigation.
+    Returns a list of grid coordinates from start to goal, or None if no path exists.
+    """
     # var init
     width, height = costs.shape
     start_x, start_y = start
     goal_x, goal_y = goal
-    start_id = start_x * height + start_y # create ids based on coords
+    start_id = start_x * height + start_y  # create ids based on coords
     goal_id = goal_x * height + goal_y
     best_costs = np.full(costs.size, np.inf)
     parents = np.full(costs.size, -1, dtype=np.intp)
     best_costs[start_id] = 0.0
 
-    # break priority ties by insertion order
+    # break priority ties by preferring larger g, then by insertion order
     order = count()
-    queue = [(_octile_distance(*start, *goal), next(order), 0.0, start_id)]
+    queue = [(_octile_priority(*start, *goal), 0.0, next(order), start_id, 0, 0)]
 
     # find best route
     while queue:
-        _, _, current_cost, cell_id = heappop(queue)
-        if current_cost != best_costs[cell_id]:
+        _, negative_cost, _, cell_id, cardinal_weight, diagonal_weight = heappop(queue)
+        if -negative_cost != best_costs[cell_id]:
             continue  # a cheaper entry for this cell was queued later
 
         # if goal reached, recover path from parents and return
@@ -61,20 +65,29 @@ def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
 
         # explore neighbors
         x, y = divmod(cell_id, height)
-        for dx, dy, length in _MOVES: # we explore up to 8 neighbors (4 cardinal, 4 diagonal)
+        for dx, dy in _MOVES:  # we explore up to 8 neighbors (4 cardinal, 4 diagonal)
             next_x, next_y = x + dx, y + dy
             if not (0 <= next_x < width and 0 <= next_y < height):
                 continue
 
-            weight = float(costs[next_x, next_y])
-            # if occupied cells then cannot use
-            if weight <= 0.0:
+            weight = int(costs[next_x, next_y])
+            # if blocked cells then cannot use
+            if weight <= 0:
                 continue
-            if dx and dy and (costs[next_x, y] <= 0 or costs[x, next_y] <= 0):
+            is_diagonal = dx != 0 and dy != 0
+            if is_diagonal and (costs[next_x, y] <= 0 or costs[x, next_y] <= 0):
                 continue
 
+            # keep the two weight totals separate so step order cannot affect rounding
+            next_cardinal_weight = cardinal_weight
+            next_diagonal_weight = diagonal_weight
+            if is_diagonal:
+                next_diagonal_weight += weight
+            else:
+                next_cardinal_weight += weight
+            next_cost = next_cardinal_weight + _DIAGONAL_LENGTH * next_diagonal_weight
+
             next_id = next_x * height + next_y
-            next_cost = current_cost + length * weight
             # assess if worth keeping or no
             if next_cost >= best_costs[next_id]:
                 continue
@@ -82,12 +95,16 @@ def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
             best_costs[next_id] = next_cost
             parents[next_id] = cell_id
             # we use octile distance to estimate the cheapest path to the goal
-            priority = next_cost + _octile_distance(next_x, next_y, goal_x, goal_y)
-            # store the next cost in the queue to avoid re-calculating it when popping
-            heappush(queue, (priority, next(order), next_cost, next_id))
+            priority = _octile_priority(
+                next_x, next_y, goal_x, goal_y, next_cardinal_weight, next_diagonal_weight,
+            )
+            # store the next cost and both weight totals for when the entry is popped
+            heappush(queue, (
+                priority, -next_cost, next(order), next_id,
+                next_cardinal_weight, next_diagonal_weight,
+            ))
 
     return None
-
 
 class GridAStarPlanner:
     def plan_path(
