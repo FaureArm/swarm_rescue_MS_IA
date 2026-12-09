@@ -22,6 +22,7 @@ from .world.lidar_mapper import LidarMapper
 from .world.model import WorldModel
 from .world.semantic_tracker import SemanticTracker
 from .localisation.scan_matching_estimator import ScanMatchingEstimator
+from .navigation.grid_astar import GridAStarPlanner
 ## example to test swapability
 # comment out to have the actual path planner or change the naming
 # this test planner just creates straight paths
@@ -50,7 +51,7 @@ def build_components(
 
     ## Planner ##
     if planner is None:
-        planner = DefaultPlanner()
+        planner = GridAStarPlanner()
 
 
     ## Mission Type and Explorer##
