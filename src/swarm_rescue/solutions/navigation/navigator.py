@@ -23,6 +23,7 @@ class Navigator:
         self._goal = None
         self._route = None
         self._mask = None
+        self._planning_cache = None
         self._last_attempt = 0
 
     def _clear_route(self):
@@ -69,11 +70,28 @@ class Navigator:
 
         ## build our mask based on cost
         # get the cell cost
-        cell_costs = build_traversal_costs(grid, clearance_px=self._clearance, clearance_cost=8)
-        cell_costs.flags.writeable = False
-        # obstacles are cost = 0 so we dont keep those
-        self._mask = cell_costs > 0
-        self._mask.flags.writeable = False
+        # cell_costs = build_traversal_costs(grid, clearance_px=self._clearance, clearance_cost=8)
+        # cell_costs.flags.writeable = False
+        # # obstacles are cost = 0 so we dont keep those
+        # self._mask = cell_costs > 0
+        # self._mask.flags.writeable = False
+        grid.classification_masks()
+        clearance_cost = 8 # TODO: properly set somewhere
+
+        # cache current values to check if we need to rebuild the cost map
+        # NB: clearance because later we might want to implement gradual clearance changes?
+        cache_key = (grid, grid.planning_revision, self._clearance, clearance_cost)
+
+        # rebuild the cost map if cell classification has changed or clearance has changed
+        if self._planning_cache is None or self._planning_cache[0] != cache_key:
+            cell_costs = build_traversal_costs(grid, clearance_px=self._clearance, clearance_cost=clearance_cost,)
+            cell_costs.flags.writeable = False
+            mask = cell_costs > 0
+            mask.flags.writeable = False
+            self._planning_cache = (cache_key, cell_costs, mask)
+
+
+        _, cell_costs, self._mask = self._planning_cache
         route = self._planner.plan_path(grid, start, goal, traversable=cell_costs)
 
         if route is None:
