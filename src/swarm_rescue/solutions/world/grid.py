@@ -1,5 +1,10 @@
 import numpy as np
+from typing import NamedTuple
 
+class ClassificationChanges(NamedTuple):
+    cells: np.ndarray
+    previous_states: np.ndarray
+    current_states: np.ndarray
 
 class OccupancyGrid:
     """class to hold grid occupancy probabilistic map.
@@ -41,6 +46,20 @@ class OccupancyGrid:
         # need to be recomputed
         self.classification_needs_refresh = False
 
+        # map revision counters to track changes in classification and planning
+        # basically just a boolean that tells us what evidence changed 
+        # since last refresh
+        self._cells_to_refresh = np.zeros(self.log_odds.shape, dtype=bool)
+        # rest are helpers
+        self.classification_revision = 0
+        self.planning_revision = 0 # attribute to track changes in classification that affect planning (i.e. free vs occupied)
+        self._empty_classification_changes = ClassificationChanges(
+            np.empty((0, 2), dtype=np.intp),
+            np.empty(0, dtype=np.uint8),
+            np.empty(0, dtype=np.uint8),
+        )
+        self.last_classification_changes = self._empty_classification_changes
+
     def update_log_odds(self, x, y, pos_hit, timestep):
         """Update evidence and observation time for valid cells."""
         if not np.isfinite(timestep) or timestep < 0:
@@ -68,9 +87,10 @@ class OccupancyGrid:
             self.MIN_LOG_ODDS,
             self.MAX_LOG_ODDS,
         )
-        self.last_observed[indices] = timestep
-        self.classification_needs_refresh = True
 
+        self.last_observed[indices] = timestep # keep track of last change time
+        self._cells_to_refresh[indices] = True # keep track of changed cells
+        self.classification_needs_refresh = True # same: NB we differentiate them for better time calling
         return True
 
     def world_to_grid(self, x, y):
@@ -100,44 +120,74 @@ class OccupancyGrid:
 
         return grid_x, grid_y, in_bounds
 
+    def refresh_classification(self):
+        """Refresh touched cells and report their net changes since the last refresh"""
+        # reset the last classification changes to empty
+        self.last_classification_changes = self._empty_classification_changes
+        if not self.classification_needs_refresh:
+            return
+
+        # find marked cells that need to be refreshed
+        flat_indices = np.flatnonzero(self._cells_to_refresh)
+        indices = np.unravel_index(flat_indices, self.log_odds.shape)
+        
+        # get their current classification
+        log_odds = self.log_odds[indices]
+        observed = np.isfinite(self.last_observed[indices])
+        free = observed & (log_odds < self.FREE_THRESHOLD)
+        occupied = observed & (log_odds > self.OCCUPIED_THRESHOLD)
+        unknown = ~observed
+
+        # get previous classification
+        previous_free = self.free_mask[indices]
+        previous_occupied = self.occupied_mask[indices]
+        previous_unknown = self.unknown_mask[indices]
+        
+        # compare previous and current classification 
+        # to determine if any changes occurred
+        planning_changed = (previous_free != free) | (previous_occupied != occupied)
+        changed = planning_changed | (previous_unknown != unknown)
+
+        # handle our changes and update the revision 
+        # counters and last classification changes
+        if changed.any():
+            self.classification_revision += 1
+            self.last_classification_changes = ClassificationChanges(
+                np.column_stack((indices[0][changed], indices[1][changed])),
+                self.get_states_from_masks(previous_free[changed], previous_occupied[changed], previous_unknown[changed]),
+                self.get_states_from_masks(free[changed], occupied[changed], unknown[changed]),
+            )
+
+        if planning_changed.any():
+            self.planning_revision += 1
+
+        # update
+        self.free_mask[indices] = free
+        self.occupied_mask[indices] = occupied
+        self.unknown_mask[indices] = unknown
+        self._cells_to_refresh[indices] = False
+        self.classification_needs_refresh = False
+
     def classification_masks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Return read-only views of the free, occupied and unknown masks"""
-        free = self.free_mask
-        occupied = self.occupied_mask
-        unknown = self.unknown_mask
-
+        """Return read-only views of the free, occupied and unknown masks."""
         if self.classification_needs_refresh:
-            # we use the last observed time to determine which cells are unknown
-            # this allows us to avoid recomputing the classification of cells 
-            # at every timestep, even when not needed
-            np.isfinite(self.last_observed, out=unknown)
-            np.less(self.log_odds, self.FREE_THRESHOLD, out=free)
-            np.greater(self.log_odds, self.OCCUPIED_THRESHOLD, out=occupied)
-            free &= unknown
-            occupied &= unknown
-            np.logical_not(unknown, out=unknown)
-            self.classification_needs_refresh = False
+            self.refresh_classification()
 
-        masks = free.view(), occupied.view(), unknown.view()
+        masks = self.free_mask.view(), self.occupied_mask.view(), self.unknown_mask.view()
         for mask in masks:
             mask.flags.writeable = False
         return masks
 
     def classify_cells(self):
         """Label unseen cells UNKNOWN and observed, ambiguous cells UNCERTAIN."""
-        free, occupied, unknown = self.classification_masks()
-        states = np.full(
-            self.log_odds.shape,
-            self.UNKNOWN,
-            dtype=np.uint8,
-        )
+        return self.get_states_from_masks(*self.classification_masks())
 
+    def get_states_from_masks(self, free, occupied, unknown):
+        states = np.full(free.shape, self.UNCERTAIN, dtype=np.uint8)
         states[free] = self.FREE
         states[occupied] = self.OCCUPIED
         states[unknown] = self.UNKNOWN
-
         return states
-
 
     def frontier_mask(self):
         """Return unknown cells adjacent to free space using four neighbors."""

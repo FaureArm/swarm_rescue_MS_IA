@@ -123,10 +123,10 @@ class LidarMapper:
         empty_endpoints = self.get_lidar_empties(drone_position, yaw, ranges, angles)
         for end_x, end_y in empty_endpoints:
             rows, cols = line(drone_y, drone_x, end_y, end_x)
+            self.occupancy_grid_.update_log_odds(cols, rows, pos_hit=False, timestep=timestep)
 
-            self.occupancy_grid_.update_log_odds(
-                cols, rows, pos_hit=False, timestep=timestep,
-            )
+        #
+        self.occupancy_grid_.refresh_classification()
 
         # update frontier mask
         if self.frontier_mask_ is None or timestep % self.frontier_update_interval_ == 0:
