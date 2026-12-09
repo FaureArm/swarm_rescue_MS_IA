@@ -1,5 +1,6 @@
 import numpy as np
 from typing import NamedTuple
+from functools import cache
 
 class ClassificationChanges(NamedTuple):
     cells: np.ndarray
@@ -117,14 +118,19 @@ class OccupancyGrid:
             if in_bounds.any():
                 self._mark_observed((x[in_bounds], y[in_bounds]), timestep)
     
-    def _inflate_hits(self, x, y):
-        """Inflate hits by a set radius, for more robust obstacle detection."""
-        radius = self.HIT_INFLATION_CELLS
+    @staticmethod
+    @cache
+    def _hit_inflation_offsets(radius):
         offsets = np.arange(-radius, radius + 1)
         offsets_x, offsets_y = np.meshgrid(offsets, offsets)
+        return offsets_x.ravel(), offsets_y.ravel()
+
+    def _inflate_hits(self, x, y):
+        """Inflate hits by a set radius, for more robust obstacle detection."""
+        offsets_x, offsets_y = self._hit_inflation_offsets(self.HIT_INFLATION_CELLS)
         return (
-            np.asarray(x)[..., None] + offsets_x.ravel(),
-            np.asarray(y)[..., None] + offsets_y.ravel(),
+            np.asarray(x)[..., None] + offsets_x,
+            np.asarray(y)[..., None] + offsets_y,
         )
 
     def _apply_log_odds(self, indices, increment):
