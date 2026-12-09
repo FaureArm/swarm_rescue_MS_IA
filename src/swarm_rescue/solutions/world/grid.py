@@ -65,13 +65,8 @@ class OccupancyGrid:
         if not np.isfinite(timestep) or timestep < 0:
             raise ValueError("Observation timestep must be finite and nonnegative")
 
-        # inflate obstalces
         if pos_hit:
-            radius = self.HIT_INFLATION_CELLS
-            offsets = np.arange(-radius, radius + 1)
-            offsets_x, offsets_y = np.meshgrid(offsets, offsets)
-            x = np.asarray(x)[..., None] + offsets_x.ravel()
-            y = np.asarray(y)[..., None] + offsets_y.ravel()
+            x, y = self._inflate_hits(x, y)
         grid_x, grid_y, in_bounds = self.world_to_grid(x, y)
 
         if not np.any(in_bounds):
@@ -79,20 +74,74 @@ class OccupancyGrid:
 
         indices = grid_x[in_bounds], grid_y[in_bounds]
         increment = self.log_odd_plus if pos_hit else -self.log_odd_minus
+        self._apply_log_odds(indices, increment)
+        self._mark_observed(indices, timestep)
+        return True
 
+    def update_scan_log_odds(self, free_rays, hit_pixels, timestep):
+        """Apply one scan. Hit rays come first in free_rays."""
+        if not free_rays:
+            return
+        if not np.isfinite(timestep) or timestep < 0:
+            raise ValueError("Observation timestep must be finite and nonnegative")
+
+        free_x = np.concatenate([x for x, _ in free_rays])
+        free_y = np.concatenate([y for _, y in free_rays])
+        free_x, free_y, free_in_bounds = self.world_to_grid(free_x, free_y)
+
+        hit_x, hit_y = self._inflate_hits(hit_pixels[:, 0], hit_pixels[:, 1])
+        hit_x, hit_y, hit_in_bounds = self.world_to_grid(hit_x, hit_y)
+
+        # Keep each hit ray's free segment and inflated endpoint in order
+        hit_ray_ends = np.cumsum([x.size for x, _ in free_rays[:len(hit_pixels)]])
+        start = 0
+        for ray, stop in enumerate(hit_ray_ends):
+            valid = free_in_bounds[start:stop]
+            indices = free_x[start:stop][valid], free_y[start:stop][valid]
+            self._apply_log_odds(indices, -self.log_odd_minus)
+
+            valid = hit_in_bounds[ray]
+            indices = hit_x[ray, valid], hit_y[ray, valid]
+            self._apply_log_odds(indices, self.log_odd_plus)
+            start = stop
+
+        # remaining rays all contribute free evidence, so clip once
+        valid = free_in_bounds[start:]
+        indices = free_x[start:][valid], free_y[start:][valid]
+        self._apply_log_odds(indices, -self.log_odd_minus)
+
+        for x, y, in_bounds in (
+            (free_x, free_y, free_in_bounds),
+            (hit_x, hit_y, hit_in_bounds),
+        ):
+            if in_bounds.any():
+                self._mark_observed((x[in_bounds], y[in_bounds]), timestep)
+    
+    def _inflate_hits(self, x, y):
+        """Inflate hits by a set radius, for more robust obstacle detection."""
+        radius = self.HIT_INFLATION_CELLS
+        offsets = np.arange(-radius, radius + 1)
+        offsets_x, offsets_y = np.meshgrid(offsets, offsets)
+        return (
+            np.asarray(x)[..., None] + offsets_x.ravel(),
+            np.asarray(y)[..., None] + offsets_y.ravel(),
+        )
+
+    def _apply_log_odds(self, indices, increment):
+        """Apply log-odds increment to the specified indices."""
+        # NB we have a max and min log odds to avoid numerical issues
         np.add.at(self.log_odds, indices, increment)
-
         self.log_odds[indices] = np.clip(
             self.log_odds[indices],
             self.MIN_LOG_ODDS,
             self.MAX_LOG_ODDS,
         )
 
+    def _mark_observed(self, indices, timestep):
         self.last_observed[indices] = timestep # keep track of last change time
         self._cells_to_refresh[indices] = True # keep track of changed cells
         self.classification_needs_refresh = True # same: NB we differentiate them for better time calling
-        return True
-
+                
     def world_to_grid(self, x, y):
         """Convert world coordinates to grid indices and an in-bounds mask.
 

@@ -67,7 +67,7 @@ class LidarMapper:
         return np.rint(empties).astype(int)
 
 
-    def update_lidar_map(self, drone_position, yaw, ranges, angles):
+    def update_lidar_map(self, drone_position, yaw, ranges, angles, *, hit_pixels=None):
         """updates the drone's internal map by adding pixels and their immediate
         surrounding pixels as hard pixels in the drone's map. Hard limit of 275 px rays
         NB: could make a better version where rays calculate map-frame coords, drones share these
@@ -82,50 +82,40 @@ class LidarMapper:
             drone_position is not None):
             self.drone_spawn_position = np.asarray(drone_position)
 
-        pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
-
-        for x, y in pixels:
+        if hit_pixels is None:
+            hit_pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
+        
+        for x, y in hit_pixels:
             # add immediate neighbours to our positive pixel hit
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     self.lidar_map_.add((x + dx, y + dy)) #adds coords of pixel. Set auto handles dupes
 
-    def update_occupancy_grid(self, drone_position, yaw, ranges, angles, timestep):
+    def update_occupancy_grid(self, drone_position, yaw, ranges, angles, timestep, *, hit_pixels=None):
         """Update ray evidence and record the simulation timestep for observed cells."""
 
         drone_x, drone_y = np.rint(drone_position).astype(int)
 
         # we know positive hits
-        pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
+        if hit_pixels is None:
+            hit_pixels = self.get_lidar_hits(drone_position, yaw, ranges, angles)
+        empty_endpoints = self.get_lidar_empties(drone_position, yaw, ranges, angles)
         # however, we also want to use the fact that in-between pixels
         # were empty, so we need to calculate a line between our drone and the
         # pixels positive hits
 
-        for pixel in pixels:
-            # calculate pixels composing the line between drone
-            # and pixel hit
-            # TODO: uses a very basic line drawing algo, can be upgraded, but see if necessary
+        free_rays = []
+        for end_x, end_y in hit_pixels:
+            rows, cols = line(drone_y, drone_x, end_y, end_x)
+            free_rays.append((cols[:-1], rows[:-1]))
 
-            rows, cols = line(drone_y, drone_x, pixel[1], pixel[0])
-
-            # Free pixels: exclude the endpoint
-            self.occupancy_grid_.update_log_odds(
-                cols[:-1], rows[:-1], pos_hit=False, timestep=timestep,
-            )
-
-            # Occupied pixel: endpoint only
-            self.occupancy_grid_.update_log_odds(
-                cols[-1], rows[-1], pos_hit=True, timestep=timestep,
-            )
-
-
-        # we also need to check empty spaces
-        empty_endpoints = self.get_lidar_empties(drone_position, yaw, ranges, angles)
         for end_x, end_y in empty_endpoints:
             rows, cols = line(drone_y, drone_x, end_y, end_x)
-            self.occupancy_grid_.update_log_odds(cols, rows, pos_hit=False, timestep=timestep)
+            free_rays.append((cols, rows))
 
-        #
+
+        # update the occupancy grid with the new evidence
+        self.occupancy_grid_.update_scan_log_odds(free_rays, hit_pixels, timestep)
         self.occupancy_grid_.refresh_classification()
 
         # update frontier mask
@@ -135,8 +125,9 @@ class LidarMapper:
 
 
     def integrate(self, pose, ranges, angles, timestep):
-        self.update_lidar_map(pose.position, pose.yaw, ranges, angles)
-        self.update_occupancy_grid(pose.position, pose.yaw, ranges, angles, timestep)
+        hit_pixels = self.get_lidar_hits(pose.position, pose.yaw, ranges, angles)
+        self.update_lidar_map(pose.position, pose.yaw, ranges, angles, hit_pixels=hit_pixels)
+        self.update_occupancy_grid(pose.position, pose.yaw, ranges, angles, timestep, hit_pixels=hit_pixels,)
 
     @property
     def grid(self) -> OccupancyGrid:
