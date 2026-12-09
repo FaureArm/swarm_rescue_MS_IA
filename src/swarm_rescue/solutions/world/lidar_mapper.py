@@ -104,18 +104,23 @@ class LidarMapper:
         # were empty, so we need to calculate a line between our drone and the
         # pixels positive hits
 
-        free_rays = []
-        for end_x, end_y in hit_pixels:
-            rows, cols = line(drone_y, drone_x, end_y, end_x)
-            free_rays.append((cols[:-1], rows[:-1]))
+        if not self.occupancy_grid_.update_scan_rays(drone_x, drone_y, hit_pixels, empty_endpoints, timestep):
+            free_rays = []
+            for end_x, end_y in hit_pixels:
+                rows, cols = line(drone_y, drone_x, end_y, end_x)
+                free_rays.append((cols[:-1], rows[:-1]))
 
-        for end_x, end_y in empty_endpoints:
-            rows, cols = line(drone_y, drone_x, end_y, end_x)
-            free_rays.append((cols, rows))
+            for end_x, end_y in empty_endpoints:
+                rows, cols = line(drone_y, drone_x, end_y, end_x)
+                free_rays.append((cols, rows))
+
+            # if the compiled numba function is not available, 
+            # we fallback to the python version
+            # update the occupancy grid with the new evidence
+            self.occupancy_grid_.update_scan_log_odds(free_rays, hit_pixels, timestep)
 
 
         # update the occupancy grid with the new evidence
-        self.occupancy_grid_.update_scan_log_odds(free_rays, hit_pixels, timestep)
         self.occupancy_grid_.refresh_classification()
 
         # update frontier mask

@@ -38,6 +38,7 @@ dependencies = [
     "pyglet>=2.1.5",
     "pathfinding>=1.0.23",
     "scipy>=1.15.3",
+    "numba>=0.68.1",
 ]
 classifiers = [
   "Programming Language :: Python :: 3.10",

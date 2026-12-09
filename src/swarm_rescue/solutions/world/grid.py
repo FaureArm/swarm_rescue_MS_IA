@@ -1,6 +1,17 @@
 import numpy as np
 from typing import NamedTuple
 from functools import cache
+import warnings
+
+try:
+    from .scan_integration import integrate_scan_rays
+except ImportError as error:
+    integrate_scan_rays = None
+    warnings.warn(
+        f"Could not load Numba scan integration ({error}). Using the NumPy LiDAR mapper.",
+        RuntimeWarning,
+        stacklevel=1,
+    )
 
 class ClassificationChanges(NamedTuple):
     cells: np.ndarray
@@ -77,6 +88,41 @@ class OccupancyGrid:
         increment = self.log_odd_plus if pos_hit else -self.log_odd_minus
         self._apply_log_odds(indices, increment)
         self._mark_observed(indices, timestep)
+        return True
+
+    def update_scan_rays(self, drone_x, drone_y, hit_pixels, empty_endpoints, timestep):
+        """Try numba compiled integration for the standard log-odds settings."""
+        if integrate_scan_rays is None or (
+            self.log_odd_plus, self.log_odd_minus, self.MIN_LOG_ODDS, self.MAX_LOG_ODDS,
+        ) != (0.5, 0.5, -5.0, 5.0):
+            return False
+        if not len(hit_pixels) and not len(empty_endpoints):
+            return True
+
+        # Keep unusual coordinates on the existing NumPy path
+        coordinate_limit = 1 << 31
+        if not (
+            -coordinate_limit <= drone_x < coordinate_limit
+            and -coordinate_limit <= drone_y < coordinate_limit
+        ):
+            return False
+        for pixels in (hit_pixels, empty_endpoints):
+            if pixels.dtype != np.intp or np.any(
+                (pixels < -coordinate_limit) | (pixels >= coordinate_limit)
+            ):
+                return False
+
+        if not np.isfinite(timestep) or timestep < 0:
+            raise ValueError("Observation timestep must be finite and nonnegative")
+
+        offsets_x, offsets_y = self._hit_inflation_offsets(self.HIT_INFLATION_CELLS)
+        if integrate_scan_rays(
+            self.log_odds, self.last_observed, self._cells_to_refresh,
+            drone_x, drone_y, hit_pixels, empty_endpoints, offsets_x, offsets_y,
+            timestep, self.log_odd_plus, self.log_odd_minus,
+            self.MIN_LOG_ODDS, self.MAX_LOG_ODDS,
+        ):
+            self.classification_needs_refresh = True
         return True
 
     def update_scan_log_odds(self, free_rays, hit_pixels, timestep):
