@@ -4,6 +4,8 @@ Directly uses our existing cost grid map, instead of creating a new graph repres
 from heapq import heappop, heappush
 from itertools import count
 from math import sqrt
+from scipy.ndimage import label
+from skimage.draw import line
 
 import numpy as np
 
@@ -105,7 +107,22 @@ class GridAStarPlanner:
         if start_cell == goal_cell:
             return np.stack((start, goal))
 
-        path = _find_path(traversable, start_cell, goal_cell)
+        # check if a straight line path is possible first, 
+        # as this is much faster than A*
+        xs, ys = line(*start_cell, *goal_cell)
+        if (
+            (traversable[xs[1:], ys[1:]] == 1).all()
+            and (traversable[xs[1:], ys[:-1]] > 0).all()
+            and (traversable[xs[:-1], ys[1:]] > 0).all()
+        ):
+            path = np.column_stack((xs, ys))
+        else:
+            # scipy's default 2D structure uses four-neighbour connectivity
+            components, _ = label(traversable > 0)
+            if components[start_cell] != components[goal_cell]:
+                return None
+
+            path = _find_path(traversable, start_cell, goal_cell)
         if path is None:
             return None
 
