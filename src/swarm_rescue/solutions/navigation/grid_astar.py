@@ -2,7 +2,7 @@
 Directly uses our existing cost grid map, instead of creating a new graph representation of the world. This is more efficient and allows for dynamic updates to the cost grid."""
 
 from heapq import heappop, heappush
-from itertools import count
+from numba import njit
 from math import sqrt
 from scipy.ndimage import label
 from skimage.draw import line
@@ -18,7 +18,7 @@ _MOVES = (
     (-1, -1), (1, -1), (1, 1), (-1, 1),
 )
 
-
+@njit(inline="always")
 def _octile_priority(
     x: int, y: int, goal_x: int, goal_y: int, cardinal_weight: int = 0, diagonal_weight: int = 0,
 ) -> float:    
@@ -29,7 +29,8 @@ def _octile_priority(
     return (cardinal_weight + cardinal_steps + _DIAGONAL_LENGTH * (diagonal_weight + diagonal_steps))
 
 
-def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
+@njit
+def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int], best_costs: np.ndarray, parents: np.ndarray,
     ) -> list[tuple[int, int]] | None:
     """Specialized A* implementation for grid-based navigation.
     Returns a list of grid coordinates from start to goal, or None if no path exists.
@@ -40,13 +41,15 @@ def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
     goal_x, goal_y = goal
     start_id = start_x * height + start_y  # create ids based on coords
     goal_id = goal_x * height + goal_y
-    best_costs = np.full(costs.size, np.inf)
-    parents = np.full(costs.size, -1, dtype=np.intp)
+
+    best_costs.fill(np.inf)
     best_costs[start_id] = 0.0
+    # Every other parent is written when its cell is queued in this search.
+    parents[start_id] = -1
 
     # break priority ties by preferring larger g, then by insertion order
-    order = count()
-    queue = [(_octile_priority(*start, *goal), 0.0, next(order), start_id, 0, 0)]
+    order = 0
+    queue = [(_octile_priority(start_x, start_y, goal_x, goal_y), 0.0, order, start_id, 0, 0)]
 
     # find best route
     while queue:
@@ -99,14 +102,20 @@ def _find_path(costs: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
                 next_x, next_y, goal_x, goal_y, next_cardinal_weight, next_diagonal_weight,
             )
             # store the next cost and both weight totals for when the entry is popped
+            order += 1
             heappush(queue, (
-                priority, -next_cost, next(order), next_id,
+                priority, -next_cost, order, next_id,
                 next_cardinal_weight, next_diagonal_weight,
             ))
 
     return None
 
 class GridAStarPlanner:
+
+    def __init__(self) -> None:
+        self._best_costs = np.empty(0, dtype=np.float64)
+        self._parents = np.empty(0, dtype=np.intp)
+
     def plan_path(
         self, grid: OccupancyGrid, start: np.ndarray, goal: np.ndarray,
         *, traversable: np.ndarray,
@@ -139,7 +148,12 @@ class GridAStarPlanner:
             if components[start_cell] != components[goal_cell]:
                 return None
 
-            path = _find_path(traversable, start_cell, goal_cell)
+            # Allocate search arrays only when the number of cells changes.
+            if self._best_costs.size != traversable.size:
+                self._best_costs = np.empty(traversable.size, dtype=np.float64)
+                self._parents = np.empty(traversable.size, dtype=np.intp)
+
+            path = _find_path(traversable, start_cell, goal_cell, self._best_costs, self._parents)
         if path is None:
             return None
 
