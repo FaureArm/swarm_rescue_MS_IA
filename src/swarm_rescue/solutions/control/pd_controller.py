@@ -9,7 +9,7 @@ from .interface import ControlContext
 class PDController:
     # gains, to adjust/test -> todo automatically, running headless?
     KP_POSITION = 0.015
-    KD_VELOCITY = 0.30
+    KD_VELOCITY = 0.60
     KP_HEADING = 0.8
 
     def __init__(self, heading_goal=None):
@@ -40,8 +40,15 @@ class PDController:
         self, motion: MotionReference | None, pose: StateEstimate | None,
         grasper: int, *, face_target: bool,
     ) -> CommandsDict:
-        if pose is None or motion is None or motion.target is None:
+        if pose is None:
             return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": grasper}
+
+        # if no motion is provided, we assume the drone
+        #  is in standby and should completely stop
+        if motion is None or motion.target is None:
+            ux, uy = -self.KD_VELOCITY * pose.velocity
+            forward, lateral = self._body_frame_thrust(ux, uy, pose.yaw)
+            return {"forward": float(forward), "lateral": float(lateral), "rotation": 0.0, "grasper": grasper}
 
         self.goal = motion.target
         self.position_ = pose.position
@@ -97,19 +104,15 @@ class PDController:
             )
         ###########
 
-        ## convert our thrusts in drone frame ##
-        ###########
-        # cosine and sine of our current heading
-        cosine, sine = np.cos(self.yaw_), np.sin(self.yaw_)
-        # transform into global frame commands
-        # TODO: could probably do matrix operation later
+        return self._body_frame_thrust(ux, uy, self.yaw_)
+
+    @staticmethod
+    def _body_frame_thrust(ux: float, uy: float, yaw: float) -> np.ndarray:
+        cosine, sine = np.cos(yaw), np.sin(yaw)
         forward = cosine * ux + sine * uy
         lateral = -sine * ux + cosine * uy
-        # scale/filter when goes behond max value
         scale = max(1.0, np.hypot(forward, lateral))
-        ###########
-
-        return np.array([forward / scale , lateral / scale])
+        return np.array([forward / scale, lateral / scale])
 
 
 
