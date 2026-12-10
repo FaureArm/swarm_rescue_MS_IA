@@ -1,9 +1,8 @@
 import arcade
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import ListedColormap
 
-
+from .. import config
 from .interface import DebugContext
 
 
@@ -16,7 +15,7 @@ class DebugDraw:
             self.plot_occupancy_grid(drone)
 
     def plot_occupancy_grid(self, drone: DebugContext):
-        """Show the occupancy grid and the latest planning mask.
+        """Show occupancy, traversal costs and the assigned waypoint speeds.
 
         Unknown cells are gray, uncertain cells light gray, free cells white,
         and occupied cells black. Cached frontier cells are green.
@@ -27,11 +26,12 @@ class DebugDraw:
         # OccupancyGrid currently stores its values as [x, y]; imshow uses [y, x].
         grid = drone.world.grid
         states = grid.classify_cells().T
-        mask = drone.navigation_result.traversable
-        mask_pixels = np.zeros_like(states)
-        mask_pixels[states == grid.FREE] = 1
-        if mask is not None:
-            mask_pixels[mask.T] = 2
+        navigation = drone.navigation_result
+        costs = navigation.cell_costs
+        cost_pixels = (
+            np.ma.array(np.zeros_like(states), mask=True) if costs is None
+            else np.ma.masked_less_equal(costs.T, 0, copy=False)
+        )
         height, width = states.shape
         pixels = np.full((height, width, 3), 0.5, dtype=np.float32)
         pixels[states == grid.UNCERTAIN] = 0.75
@@ -50,16 +50,16 @@ class DebugDraw:
             self._occupancy_plot[0].number
         ):
             plt.ion()
-            fig, (ax, mask_ax) = plt.subplots(
-                1, 2, figsize=(12, 5), sharex=True, sharey=True, layout="constrained",
+            fig, (ax, cost_ax) = plt.subplots(
+                1, 2, figsize=(14, 6), sharex=True, sharey=True, layout="constrained",
             )
             image = ax.imshow(
                 pixels, origin="lower",
                 interpolation="nearest", extent=extent,
             )
             ax.set_aspect("equal")
-            ax.set_xlabel("Grid x (px)")
-            ax.set_ylabel("Grid y (px)")
+            ax.set_xlabel("Grid x (cells)")
+            ax.set_ylabel("Grid y (cells)")
             ax.set_title(
                 "Occupancy grid (gray: unknown, light gray: uncertain,\n"
                 "white: free, black: occupied, green: frontiers)"
@@ -76,41 +76,50 @@ class DebugDraw:
             )
             ax.legend(loc="upper right")
 
-            mask_image = mask_ax.imshow(
-                mask_pixels, origin="lower", interpolation="nearest", extent=extent,
-                cmap=ListedColormap(["#222222", "#adc4f0", "#ffffff"]),
-                vmin=-0.5, vmax=2.5,
+            cost_image = cost_ax.imshow(
+                cost_pixels, origin="lower", interpolation="nearest", extent=extent,
+                cmap=plt.get_cmap("YlOrRd").with_extremes(bad="#222222"),
+                vmin=1, vmax=2,
             )
-            mask_ax.set_aspect("equal")
-            mask_ax.set_xlabel("Grid x (px)")
-            start_marker = mask_ax.scatter(
-                [], [], c="deepskyblue", edgecolors="black", zorder=3, label="Drone estimate",
+            cost_ax.set_aspect("equal")
+            cost_ax.set_xlabel("Grid x (cells)")
+            fig.colorbar(cost_image, ax=cost_ax, label="Traversal cost")
+            start_marker = cost_ax.scatter(
+                [], [], c="deepskyblue", edgecolors="black", zorder=4, label="Drone estimate",
             )
-            goal_marker = mask_ax.scatter(
+            goal_marker = cost_ax.scatter(
                 [], [], c="magenta", edgecolors="black", marker="*", s=100,
-                zorder=3, label="Requested destination",
+                zorder=4, label="Requested destination",
             )
-            route_line, = mask_ax.plot(
-                [], [], color="darkorange", linewidth=2, marker="o", markevery=[-1],
-                markersize=5, label="Planned route",
+            route_line, = cost_ax.plot(
+                [], [], color="#153552", linewidth=1.5, label="Planned route",
             )
-            mask_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=3)
+            waypoint_markers = cost_ax.scatter(
+                [], [], c=[], cmap="viridis", vmin=0, vmax=max(1, config.MAX_PATH_SPEED),
+                s=24, edgecolors="white", linewidths=0.6, zorder=3, label="Speed waypoints",
+            )
+            fig.colorbar(
+                waypoint_markers, ax=cost_ax, location="top", shrink=0.85,
+                label="Assigned waypoint speed (px/tick)",
+            )
+            cost_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=2)
             self._occupancy_plot = (
-                fig, ax, image, candidates, selected, mask_image, start_marker, goal_marker,
-                route_line,
+                fig, ax, image, candidates, selected, cost_image, start_marker, goal_marker,
+                route_line, waypoint_markers,
             )
             plt.show(block=False)
 
         (
-            fig, ax, image, candidates, selected, mask_image, start_marker, goal_marker,
-            route_line,
+            fig, ax, image, candidates, selected, cost_image, start_marker, goal_marker,
+            route_line, waypoint_markers,
         ) = self._occupancy_plot
         image.set_data(pixels)
         image.set_extent(extent)
-        mask_image.set_data(mask_pixels)
-        mask_image.set_extent(extent)
-        mask_image.axes.set_title(
-            "Latest planning mask" if mask is not None else "Waiting for a route request"
+        cost_image.set_data(cost_pixels)
+        cost_image.set_extent(extent)
+        cost_image.set_clim(1, max(2, float(costs.max())) if costs is not None else 2)
+        cost_image.axes.set_title(
+            "Latest traversal costs (dark cells blocked)" if costs is not None else "Waiting for a route request"
         )
         start = None if drone.pose is None else drone.pose.position
         goal = drone.intent.destination
@@ -123,16 +132,28 @@ class DebugDraw:
             marker.set_offsets(offsets)
 
         origin = np.array([grid.width // 2, grid.height // 2])
-        route = drone.navigation_result.route
+        cell_size_px = getattr(grid, "cell_size_px", 1)
+        route = navigation.route
         if route is None:
             route_line.set_data([], [])
         else:
-            route_line.set_data(*(route + origin).T)
+            route_line.set_data(*(route / cell_size_px + origin).T)
+
+        if navigation.waypoints:
+            positions = np.array([(waypoint.x, waypoint.y) for waypoint in navigation.waypoints])
+            speeds = np.array([waypoint.velocity for waypoint in navigation.waypoints])
+            waypoint_markers.set_offsets(positions / cell_size_px + origin)
+            waypoint_markers.set_array(speeds)
+            waypoint_markers.set_clim(0, max(1, config.MAX_PATH_SPEED, float(speeds.max())))
+        else:
+            waypoint_markers.set_offsets(np.empty((0, 2)))
+            waypoint_markers.set_array(np.empty(0))
+
         points = drone.intent.candidates
-        candidates.set_offsets(np.empty((0, 2)) if points is None else points + origin)
+        candidates.set_offsets(np.empty((0, 2)) if points is None else points / cell_size_px + origin)
         selected.set_offsets(
             np.empty((0, 2)) if goal is None
-            else np.asarray(goal, dtype=float).reshape(1, 2) + origin
+            else np.asarray(goal, dtype=float).reshape(1, 2) / cell_size_px + origin
         )
         ax.set_xlim(extent[:2])
         ax.set_ylim(extent[2:])

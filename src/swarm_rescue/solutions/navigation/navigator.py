@@ -1,6 +1,6 @@
 import numpy as np
 
-from ..data_types import MovementMode, MotionReference, NavigationResult, NavigationStatus
+from ..data_types import MovementMode, MotionReference, NavigationResult, NavigationStatus, Waypoint
 from .interface import NavigationContext, PathPlanner, Tracking
 from .traversability import build_traversal_costs, segment_is_traversable
 from .waypoints import WaypointProfile
@@ -22,12 +22,14 @@ class Navigator:
         self._grid = None
         self._goal = None
         self._route = None
+        self._waypoints: tuple[Waypoint, ...] = ()
         self._mask = None
         self._planning_cache = None
         self._last_attempt = 0
 
     def _clear_route(self):
         self._goal = self._route = self._mask = self._grid = None
+        self._waypoints = ()
 
     def update(self, drone: NavigationContext) -> NavigationResult:
         pose = drone.pose
@@ -57,16 +59,23 @@ class Navigator:
         retry = self._route is None and tick - self._last_attempt >= self._retry_ticks
         if new_request or retry:
             self._plan(grid, pose.position, goal, tick)
+        _, cell_costs, _ = self._planning_cache
         if self._route is None:
-            return NavigationResult(NavigationStatus.BLOCKED, traversable=self._mask)
+            return NavigationResult(
+                NavigationStatus.BLOCKED, traversable=self._mask, cell_costs=cell_costs,
+            )
         motion = self._follower.track(pose)
-        return NavigationResult(NavigationStatus.FOLLOWING, motion, self._route, self._mask)
+        return NavigationResult(
+            NavigationStatus.FOLLOWING, motion, self._route, self._mask,
+            cell_costs=cell_costs, waypoints=self._waypoints,
+        )
 
     def _plan(self, grid, start, goal, tick):
         # var init
         self._grid, self._goal = grid, goal.copy()
         self._last_attempt = tick
         self._route = None
+        self._waypoints = ()
 
         ## build our mask based on cost
         # get the cell cost
@@ -108,5 +117,7 @@ class Navigator:
         ):
             return
         route.flags.writeable = False
-        self._follower.load(self._profile.prepare(route, grid, self._mask))
+        waypoints = self._profile.prepare(route, grid, self._mask)
+        self._follower.load(waypoints)
+        self._waypoints = tuple(waypoints)
         self._route = route

@@ -8,7 +8,8 @@ import pytest
 from swarm_rescue.simulation.drone.drone_abstract import DroneAbstract
 from swarm_rescue.solutions.assembly import build_components
 from swarm_rescue.solutions.data_types import (
-    Activity, Detection, MissionIntent, MovementMode, NavigationStatus, ObjectKind, Observations, StateEstimate, WorldView,
+    Activity, Detection, MissionIntent, MovementMode, NavigationResult, NavigationStatus, ObjectKind, Observations,
+    StateEstimate, WorldView,
 )
 from swarm_rescue.solutions.drone import RescueDrone
 from swarm_rescue.solutions.mission.manager import FixedGoalMission
@@ -187,11 +188,37 @@ def test_visualization_consumes_results_from_straight_line_planner(flight, monke
         mission=FixedGoalMission(GOAL, MovementMode.PLANNED),
     )
     tick(0)
-    figure = DebugDraw().plot_occupancy_grid(drone)
+    debug = DebugDraw()
+    figure = debug.plot_occupancy_grid(drone)
     try:
-        route_plot = figure.axes[1].lines[0]
+        cost_axes = figure.axes[1]
+        route_plot = cost_axes.lines[0]
         offset = np.array([drone.world.grid.width // 2, drone.world.grid.height // 2])
         np.testing.assert_array_equal(np.column_stack(route_plot.get_data()), [START + offset, GOAL + offset])
+
+        result = drone.navigation_result
+        cost_image = cost_axes.images[0]
+        np.testing.assert_array_equal(cost_image.get_array(), result.cell_costs.T)
+        speed_markers = cost_axes.collections[-1]
+        np.testing.assert_array_equal(speed_markers.get_array(), [w.velocity for w in result.waypoints])
+        np.testing.assert_array_equal(
+            speed_markers.get_offsets(),
+            np.asarray([(w.x, w.y) for w in result.waypoints]) + offset,
+        )
+        assert speed_markers.get_array()[-1] == 0
+
+        graded_costs = result.cell_costs.copy()
+        graded_costs[:3, 0] = [0, 5, 13]
+        drone.navigation_result = replace(result, cell_costs=graded_costs)
+        assert debug.plot_occupancy_grid(drone) is figure
+        assert cost_image.get_array().mask[0, 0]
+        np.testing.assert_array_equal(cost_image.get_array()[0, 1:3], [5, 13])
+        assert cost_image.get_clim() == (1, 13)
+
+        drone.navigation_result = NavigationResult()
+        debug.plot_occupancy_grid(drone)
+        assert cost_image.get_array().mask.all()
+        assert len(speed_markers.get_offsets()) == 0
     finally:
         plt.close(figure)
 

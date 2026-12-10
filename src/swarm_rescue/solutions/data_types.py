@@ -125,3 +125,5 @@ class NavigationResult:
     motion: MotionReference | None = None
     route: np.ndarray | None = None
     traversable: np.ndarray | None = None
+    cell_costs: np.ndarray | None = None
+    waypoints: tuple[Waypoint, ...] = ()
