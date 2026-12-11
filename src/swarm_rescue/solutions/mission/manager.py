@@ -34,12 +34,15 @@ class MissionManager:
             self._return_approach = pose.position.copy()
 
         # -- Activity switching -------------------------
+        stopped_carrying = False
         if self._activity is Activity.GRASPING_WOUNDED and holding:
             self._activity = Activity.SEARCHING_RESCUE_CENTER
         
         elif self._activity in (Activity.SEARCHING_RESCUE_CENTER, Activity.DROPPING_AT_RESCUE_CENTER) and not holding:
             self._wounded_goal = None
-            self._activity = self._activity = Activity.RETURNING_HOME
+            self._goal = None
+            self._activity = Activity.EXPLORING
+            stopped_carrying = True
 
         if (not holding and world.wounded and \
             self._activity in (Activity.EXPLORING,Activity.RETURNING_HOME,Activity.STAND_BY)):
@@ -62,9 +65,12 @@ class MissionManager:
                 candidates = [point for point in self._candidates if tuple(point) not in self._rejected]
                 if candidates:
                     self._goal = min(candidates, key=lambda p: np.linalg.norm(p - pose.position))
-            return MissionIntent(
-                self._activity, self._goal, MovementMode.PLANNED, candidates=self._candidates,
-            )
+            if stopped_carrying and self._goal is None:
+                self._activity = Activity.RETURNING_HOME
+            else:
+                return MissionIntent(
+                    self._activity, self._goal, MovementMode.PLANNED, candidates=self._candidates,
+                )
 
         if self._activity is Activity.GRASPING_WOUNDED:
             if world.wounded:
