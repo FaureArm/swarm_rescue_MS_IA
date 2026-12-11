@@ -1,6 +1,7 @@
 import numpy as np
 from skimage.measure import label, regionprops
 
+from .. import config
 from ..data_types import WorldView
 
 
@@ -13,7 +14,6 @@ class FrontierExplorer:
         """Return connected frontier regions as arrays of grid coordinates.
 
         We have a minimum cluster size to avoid tagging one-off missed pixels.
-        #TODO: harmonise our min cluster size with some constant?
         """
         if mask is None:
             return []
@@ -32,7 +32,9 @@ class FrontierExplorer:
             if region.area >= minimum_cluster_size
         ]
 
-    def frontier_waypoint(self, grid, cluster, drone_position, states, minimum_distance=50.0,):
+    def frontier_waypoint(
+        self, grid, cluster, drone_position, states, minimum_distance=config.MINIMUM_DISTANCE_PX,
+    ):
         """Choose an adjacent free waypoint, or None if none is eligible."""
         # check if we have new frontier cells detected since detection
         cluster = cluster[states[cluster[:, 0], cluster[:, 1]] == grid.UNKNOWN]

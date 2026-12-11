@@ -2,14 +2,15 @@ import numpy as np
 from .grid import OccupancyGrid
 from skimage.draw import line
 
+from .. import config
+
 class LidarMapper:
 
-    #FRONTIER_UPDATE_INTERVAL = 100
-
-    def __init__(self, map_size = (2000, 2000), frontier_update_interval = 100):
+    def __init__(self, map_size=config.DEFAULT_MAP_SIZE,
+                 frontier_update_interval=config.FRONTIER_UPDATE_INTERVAL):
         self.lidar_map_= set() # map holding hard pixels. Set to easily handle duplicates
         self.occupancy_grid_ = OccupancyGrid(*map_size)
-        self.max_lidar_range_ = 275 # max lidar range in pixelsS
+        self.max_lidar_range_ = config.LIDAR_HIT_RANGE_PX
         self.map_size_ = map_size
         self.frontier_mask_ = None
         self.frontier_waypoints_ = np.empty((0, 2), dtype=float)
@@ -69,7 +70,7 @@ class LidarMapper:
 
     def update_lidar_map(self, drone_position, yaw, ranges, angles, *, hit_pixels=None):
         """updates the drone's internal map by adding pixels and their immediate
-        surrounding pixels as hard pixels in the drone's map. Hard limit of 275 px rays
+        surrounding pixels as hard pixels in the drone's map. Uses the configured hit range.
         NB: could make a better version where rays calculate map-frame coords, drones share these
         which allows us to kalman the shit out of each hard pixel hit to have high confidence in hard px
 

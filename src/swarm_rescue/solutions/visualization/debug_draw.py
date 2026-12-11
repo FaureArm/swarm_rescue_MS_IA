@@ -7,7 +7,7 @@ from .interface import DebugContext
 
 
 class DebugDraw:
-    def __init__(self, *, interval: int = 10):
+    def __init__(self, *, interval: int = config.DEBUG_PLOT_INTERVAL_TICKS):
         self._interval = interval
 
     def update(self, drone: DebugContext) -> None:

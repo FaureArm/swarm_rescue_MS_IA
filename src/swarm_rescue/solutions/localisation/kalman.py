@@ -80,6 +80,8 @@ en mouvement, seuil 0.5 px/pas) :
 
 import numpy as np
 
+from swarm_rescue.solutions import config
+
 __all__ = ["KalmanFusion"]
 
 
@@ -97,14 +99,11 @@ class KalmanFusion:
         compas : AR(1), std 4°.
     """
 
-    # --- paramètres du filtre (valeurs validées sur 3 seeds, nov. 2026) ---
-    PHI = 0.98  # paramètre AR(1) du bruit GPS du simulateur
-    SIGMA_GPS = 5.0  # std stationnaire du bruit GPS (px)
-    SIGMA_ACCEL = 4.0  # bruit d'accélération du modèle (px/pas²) :
-    # accélérations réelles jusqu'à ~6 px/pas² (F=300, m=50)
-    SIGMA_VEL_MIN = 0.2  # bruit blanc de la distance odomètre (px/pas)
-    KANG = 0.156  # erreur de direction RMS de la vitesse mesurée (rad)
-    # = sqrt((8°)² + (4°)²) ≈ 0.156
+    PHI = config.KALMAN_GPS_BIAS_PHI
+    SIGMA_GPS = config.KALMAN_GPS_BIAS_STD_PX
+    SIGMA_ACCEL = config.KALMAN_ACCEL_STD_PX_PER_TICK_SQ
+    SIGMA_VEL_MIN = config.KALMAN_VELOCITY_MIN_STD_PX_PER_TICK
+    KANG = config.KALMAN_VELOCITY_ANGLE_STD_RAD
 
     _DIM = 6
 
@@ -134,7 +133,7 @@ class KalmanFusion:
         self.H_gps = np.array(
             [[1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0, 1.0]]
         )
-        self.R_gps = (0.2**2) * np.eye(2)  # mesure quasi sans bruit blanc
+        self.R_gps = config.KALMAN_GPS_WHITE_STD_PX**2 * np.eye(2)
         # observation vitesse (odomètre + compas) : observe [vx, vy]
         self.H_vel = np.array(
             [[0.0, 0.0, 1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0]]
@@ -147,8 +146,8 @@ class KalmanFusion:
             [
                 self.SIGMA_GPS**2,
                 self.SIGMA_GPS**2,
-                4.0,
-                4.0,
+                config.KALMAN_INITIAL_VELOCITY_VARIANCE,
+                config.KALMAN_INITIAL_VELOCITY_VARIANCE,
                 self.SIGMA_GPS**2,
                 self.SIGMA_GPS**2,
             ]

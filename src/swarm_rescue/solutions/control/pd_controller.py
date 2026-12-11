@@ -3,14 +3,15 @@ import numpy as np
 from swarm_rescue.simulation.drone.controller import CommandsDict
 from swarm_rescue.simulation.utils.utils import normalize_angle
 from swarm_rescue.solutions.data_types import MissionDecision, Activity, MotionReference, StateEstimate
+
+from .. import config
 from .interface import ControlContext
 
 
 class PDController:
-    # gains, to adjust/test -> todo automatically, running headless?
-    KP_POSITION = 0.015
-    KD_VELOCITY = 0.60
-    KP_HEADING = 0.8
+    KP_POSITION = config.KP_POSITION
+    KD_VELOCITY = config.KD_VELOCITY
+    KP_HEADING = config.KP_HEADING
 
     def __init__(self, heading_goal=None):
         self.heading_goal = heading_goal
@@ -130,7 +131,7 @@ class PDController:
         direction = np.atan2(uy, ux)
         diff_angle = normalize_angle(direction - self.yaw_)
 
-        stop_angle = 0.1
+        stop_angle = config.FACE_TARGET_STOP_ANGLE_RAD
         a = abs(diff_angle) - stop_angle
 
         if a < self.KP_POSITION:
@@ -139,7 +140,8 @@ class PDController:
         else:
             # We use a logistic function. -1 < intensity(d) < 1 and  intensity(0) = 0
             # intensity(d) approaches 1 (resp. -1) as d approaches +inf (resp. -inf)
-            rotation = 2 / (1 + np.exp(-diff_angle / (stop_angle * 0.5))) - 1
+            scale = stop_angle * config.FACE_TARGET_TURN_RESPONSE_SCALE
+            rotation = 2 / (1 + np.exp(-diff_angle / scale)) - 1
 
         return rotation
 

@@ -3,17 +3,20 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.ndimage import distance_transform_edt, label
 
+from ..config import (
+    ROOM_CELL_PX as CELL_PX,
+    ROOM_CROSSING_PX as CROSSING_PX,
+    ROOM_FRONTIER_VIEW_MARGIN_PX as FRONTIER_VIEW_MARGIN_PX,
+    ROOM_FRONTIER_VIEW_RADIUS_PX as FRONTIER_VIEW_RADIUS_PX,
+    ROOM_MIN_EXIT_CELLS as MIN_EXIT_CELLS,
+    ROOM_MIN_WALL_CELLS as MIN_WALL_CELLS,
+    ROOM_MIN_WALL_RUN_CELLS,
+    ROOM_ROW_SPACING_CELLS as ROW_SPACING_CELLS,
+)
 from ..data_types import WorldView
 from ..navigation.traversability import build_traversable_mask
 from .interface import ExplorationPolicy
 
-CELL_PX = 15
-MIN_WALL_CELLS = 8
-MIN_EXIT_CELLS = 4
-ROW_SPACING_CELLS = 4
-CROSSING_PX = 40
-FRONTIER_VIEW_RADIUS_PX = 65
-FRONTIER_VIEW_MARGIN_PX = 12
 NO_GOALS = np.empty((0, 2), dtype=float)
 
 
@@ -119,7 +122,7 @@ class _RoomMap:
             strip = wall[max(0, index - 1):index + 2].any(axis=0)
             hits = np.flatnonzero(strip)
             if len(hits) >= MIN_WALL_CELLS and any(
-                len(run) >= 4 for run in _runs(hits)
+                len(run) >= ROOM_MIN_WALL_RUN_CELLS for run in _runs(hits)
             ):
                 candidates.append(index)
 

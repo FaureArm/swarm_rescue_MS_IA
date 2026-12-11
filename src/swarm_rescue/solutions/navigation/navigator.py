@@ -1,5 +1,6 @@
 import numpy as np
 
+from .. import config
 from ..data_types import MovementMode, MotionReference, NavigationResult, NavigationStatus, Waypoint
 from .interface import NavigationContext, PathPlanner, Tracking
 from .traversability import build_traversal_costs, segment_is_traversable
@@ -9,8 +10,9 @@ from .waypoints import WaypointProfile
 class Navigator:
     def __init__(
         self, planner: PathPlanner, follower: Tracking, profile: WaypointProfile, *,
-        clearance_px: float, retry_ticks: int = 10, position_tolerance: float = 5.0,
-        speed_tolerance: float = 0.1,
+        clearance_px: float, retry_ticks: int = config.NAVIGATION_RETRY_TICKS,
+        position_tolerance: float = config.NAVIGATION_POSITION_TOLERANCE_PX,
+        speed_tolerance: float = config.NAVIGATION_SPEED_TOLERANCE_PX_PER_TICK,
     ):
         self._planner = planner
         self._follower = follower
@@ -77,15 +79,8 @@ class Navigator:
         self._route = None
         self._waypoints = ()
 
-        ## build our mask based on cost
-        # get the cell cost
-        # cell_costs = build_traversal_costs(grid, clearance_px=self._clearance, clearance_cost=8)
-        # cell_costs.flags.writeable = False
-        # # obstacles are cost = 0 so we dont keep those
-        # self._mask = cell_costs > 0
-        # self._mask.flags.writeable = False
         grid.classification_masks()
-        clearance_cost = 8 # TODO: properly set somewhere
+        clearance_cost = config.CLEARANCE_COST
 
         # cache current values to check if we need to rebuild the cost map
         # NB: clearance because later we might want to implement gradual clearance changes?

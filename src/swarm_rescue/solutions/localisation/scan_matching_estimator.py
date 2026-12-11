@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .. import config
 from ..data_types import StateEstimate
 from .estimator import MeasuredState
 from .interface import EstimationContext
@@ -46,7 +47,7 @@ class ScanMatchingEstimator:
             self._reference_pose_in_world = None
             self._reference_scan = None
 
-        if self._reference_points is None and len(scan_points) >= 12:
+        if self._reference_points is None and len(scan_points) >= config.ICP_MIN_POINTS:
             self._reference_points = scan_points
             self._reference_pose_in_world = self._pose_in_world.copy()
 
@@ -71,7 +72,7 @@ class ScanMatchingEstimator:
         # we apply ICP to this basic predicted pose
         corrected_pose = None
         if (
-            len(scan_points) >= 12
+            len(scan_points) >= config.ICP_MIN_POINTS
             and self._reference_points is not None
             and self._reference_pose_in_world is not None
         ):
@@ -83,8 +84,8 @@ class ScanMatchingEstimator:
                 self._reference_scan,
                 self._reference_pose_in_world,
                 predicted_pose,
-                max_distance_px=12.0,
-                huber_threshold_px=3.0,
+                max_distance_px=config.ICP_MATCH_DISTANCE_PX,
+                huber_threshold_px=config.ICP_HUBER_THRESHOLD_PX,
             )
 
         if corrected_pose is None:
@@ -93,7 +94,7 @@ class ScanMatchingEstimator:
             # gives a longer lifetime in case of no ICP matches
             self._pose_in_world = predicted_pose
 
-            if self._ticks_without_scan_match > 10:
+            if self._ticks_without_scan_match > config.ICP_MAX_ODOMETRY_TICKS:
                 return None
         else:
             self._ticks_without_scan_match = 0
@@ -101,7 +102,8 @@ class ScanMatchingEstimator:
             distance_from_reference = np.linalg.norm(corrected_pose[:2] - self._reference_pose_in_world[:2])
             turn_from_reference = abs(wrap_angle(corrected_pose[2] - self._reference_pose_in_world[2]))
 
-            if distance_from_reference >= 20.0 or turn_from_reference >= np.deg2rad(10):
+            if (distance_from_reference >= config.ICP_REFERENCE_DISTANCE_PX
+                    or turn_from_reference >= np.deg2rad(config.ICP_REFERENCE_TURN_DEG)):
                 self._reference_points = scan_points
                 self._reference_pose_in_world = corrected_pose.copy()
                 self._reference_scan = None

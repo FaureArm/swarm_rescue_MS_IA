@@ -3,13 +3,15 @@ Source: https://github.com/vansh0906/lidar-slam-2d/"""
 
 import numpy as np
 from scipy.spatial import cKDTree
+
+from .. import config
 from .slam_geometry import local_pose_to_world, world_pose_to_local, wrap_angle
 
 def lidar_hits_in_drone_frame(
     ranges: np.ndarray | None,
     bearings: np.ndarray | None,
     *,
-    max_hit_range_px: float = 275.0,
+    max_hit_range_px: float = config.LIDAR_HIT_RANGE_PX,
 ) -> np.ndarray:
     """Return an (N, 2) array of LiDAR hit positions in drone-frame pixels."""
     #TODO: very similar to another function used to get pos lidar hits, see lidar mapper
@@ -36,7 +38,7 @@ class ReferenceScan:
     places its hits in the world frame using the drone's estimated pose.
     This version does immediately do that, allowing us to test multiple poses."""
 
-    def __init__(self, points: np.ndarray, neighbours: int = 6):
+    def __init__(self, points: np.ndarray, neighbours: int = config.ICP_SURFACE_NEIGHBOURS):
         self.points = np.array(points, dtype=float, copy=True)
         self.tree = cKDTree(self.points) # data structure to quickly find nearest points
         self.normals = np.zeros_like(self.points)
@@ -62,7 +64,7 @@ class ReferenceScan:
         self.normals = eigenvectors[:, :, 0]
         self.has_surface = (
             (eigenvalues[:, 1] > 0)
-            & (eigenvalues[:, 0] < 0.15 * eigenvalues[:, 1])
+            & (eigenvalues[:, 0] < config.ICP_MAX_SURFACE_EIGENVALUE_RATIO * eigenvalues[:, 1])
         )
 
 
@@ -157,7 +159,7 @@ def align_scan_icp(
         *,
         max_distance_px: float,
         huber_threshold_px: float,
-        max_iterations: int = 20,
+        max_iterations: int = config.ICP_MAX_ITERATIONS,
     ) -> np.ndarray | None:
     """Iterative Closest Point algo"""
 
@@ -183,7 +185,8 @@ def align_scan_icp(
         heading_change = abs(wrap_angle(updated_pose[2] - pose[2]))
         pose = updated_pose
 
-        if translation_change < 0.05 and heading_change < 0.001:
+        if (translation_change < config.ICP_TRANSLATION_TOLERANCE_PX
+                and heading_change < config.ICP_HEADING_TOLERANCE_RAD):
             if scan_alignment_is_usable(scan_points, reference, pose, max_distance_px=max_distance_px):
                 return pose
             return None
@@ -196,15 +199,14 @@ def scan_alignment_is_usable(
         pose_in_reference: np.ndarray,
         *,
         max_distance_px: float,
-        min_overlap: float = 0.35,
-        max_wall_rmse_px: float = 4.0,
+        min_overlap: float = config.ICP_MIN_OVERLAP,
+        max_wall_rmse_px: float = config.ICP_MAX_WALL_RMSE_PX,
     ) -> bool:
     """Check overlap and perpendicular wall error at the final pose."""
 
-    # we check if theres at least 12 matches
-    # TODO: test with other values ?
+    # Require enough matches to evaluate the alignment
     _, _, residuals = match_scan_points(scan_points, reference, pose_in_reference, max_distance_px=max_distance_px)
-    if len(residuals) < 12:
+    if len(residuals) < config.ICP_MIN_POINTS:
         return False
 
     # check the nbr of new scans points that found a usable match

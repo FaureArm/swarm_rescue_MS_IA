@@ -1,5 +1,6 @@
 import numpy as np
 
+from .. import config
 from ..data_types import Waypoint
 from ..world.grid import OccupancyGrid
 from .traversability import segment_is_traversable
@@ -11,14 +12,13 @@ class WaypointProfile:
         self.max_speed_ = max_speed
 
     def prepare(self, route: np.ndarray, grid: OccupancyGrid | None = None,
-                mask: np.ndarray | None = None, *, step: int = 10) -> list[Waypoint]:
+                mask: np.ndarray | None = None, *, step: int = config.WAYPOINT_SAMPLE_STEP) -> list[Waypoint]:
         """ Create a path of waypoints from a route"""
         points = np.asarray(route, dtype=float)
         if len(points) <= 1:
             return [Waypoint(*point, 0.0, None) for point in points]
 
-        # slice the route based on presence of obstacles
-        # in the next 10 points of our route
+        # sample up to the configured step where obstacles allow it
         sampled_indices = [0]
         while sampled_indices[-1] < len(points) - 1:
             current = sampled_indices[-1]
@@ -53,7 +53,9 @@ class WaypointProfile:
             outgoing = route[i + 1] - route[i]
             cos_angle = np.dot(incoming, outgoing) / (np.linalg.norm(incoming) * np.linalg.norm(outgoing))
             angle = np.arccos(np.clip(cos_angle, -1.0, 1.0))
-            speeds[i] = max(self.min_speed_, self.max_speed_ / (1 + 3 * angle))
+            speeds[i] = max(
+                self.min_speed_, self.max_speed_ / (1 + config.WAYPOINT_TURN_SLOWDOWN_GAIN * angle),
+            )
         #print(speeds)
 
         # set our final target speed at 0
@@ -65,7 +67,7 @@ class WaypointProfile:
         # the first init of speed can be too abrupt in changes
         # leading to worse performances/overshoot bc drone doesnt
         # have time to slow down. With this we apply breaking earlier
-        braking = 0.5
+        braking = config.WAYPOINT_BRAKING_DECELERATION
         for i in range(len(route) - 2, -1, -1):
             distance = np.linalg.norm(route[i + 1] - route[i])
             # based on distance to next waypoint and on our breaking capacity,

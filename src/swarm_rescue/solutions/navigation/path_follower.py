@@ -5,6 +5,8 @@ import numpy as np
 from swarm_rescue.solutions.data_types import MotionReference, StateEstimate, Waypoint
 from swarm_rescue.solutions.localisation import MeasuredState
 
+from .. import config
+
 class PathFollower:
     def __init__(self):
         self.index = 0
@@ -13,7 +15,11 @@ class PathFollower:
         self.has_path = False
 
     def load(self, waypoints: list[Waypoint]) -> None:
-        self.set_path(waypoints, lookahead=15.0, gain=0.05, max_pos=5.0, max_vel=0.1)
+        self.set_path(
+            waypoints, lookahead=config.PATH_LOOKAHEAD_PX, gain=config.PATH_FINAL_APPROACH_GAIN,
+            max_pos=config.NAVIGATION_POSITION_TOLERANCE_PX,
+            max_vel=config.NAVIGATION_SPEED_TOLERANCE_PX_PER_TICK,
+        )
 
     def track(self, pose: StateEstimate) -> MotionReference:
         return self._track_position(pose.position)
@@ -60,7 +66,7 @@ class PathFollower:
         position = np.asarray(current_position, dtype=float)
 
         if self.positions.shape[0] == 1:
-            current_waypoint = Waypoint(*position, 5, None)
+            current_waypoint = Waypoint(*position, config.PATH_SINGLE_WAYPOINT_START_SPEED, None)
             self.path_.insert(0, current_waypoint)
             self.set_path(self.path_, self.lookahead_, self.position_gain_, self.max_pos_, self.max_vel_ )
 

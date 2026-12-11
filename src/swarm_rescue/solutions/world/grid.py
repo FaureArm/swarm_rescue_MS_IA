@@ -3,6 +3,8 @@ from typing import NamedTuple
 from functools import cache
 import warnings
 
+from .. import config
+
 try:
     from .scan_integration import integrate_scan_rays
 except ImportError as error:
@@ -25,22 +27,26 @@ class OccupancyGrid:
     add getters and setters ?
     """
 
-    MIN_LOG_ODDS = -5.0
-    MAX_LOG_ODDS = 5.0
+    MIN_LOG_ODDS = config.MIN_LOG_ODDS
+    MAX_LOG_ODDS = config.MAX_LOG_ODDS
 
     UNKNOWN = 0
     FREE = 1
     OCCUPIED = 2
     UNCERTAIN = 3
 
-    FREE_THRESHOLD = -0.1
-    OCCUPIED_THRESHOLD = 0.1
+    FREE_THRESHOLD = config.FREE_LOG_ODDS_THRESHOLD
+    OCCUPIED_THRESHOLD = config.OCCUPIED_LOG_ODDS_THRESHOLD
 
-    HIT_INFLATION_CELLS = 2
+    HIT_INFLATION_CELLS = config.HIT_INFLATION_CELLS
 
-    def __init__(self, width = 2000, height = 2000, pos_hit_increment = 0.5, neg_hit_increment = 0.5):
-        self.width = width + 100 # padding for values outside due to noise
-        self.height = height + 100
+    def __init__(
+        self, width=config.DEFAULT_MAP_SIZE[0], height=config.DEFAULT_MAP_SIZE[1],
+        pos_hit_increment=config.OCCUPIED_LOG_ODDS_INCREMENT,
+        neg_hit_increment=config.FREE_LOG_ODDS_DECREMENT,
+    ):
+        self.width = width + config.GRID_PADDING_PX
+        self.height = height + config.GRID_PADDING_PX
 
         # arrays holding our values
         self.log_odds = np.zeros((self.width, self.height), dtype=np.float32)
@@ -91,7 +97,7 @@ class OccupancyGrid:
         return True
 
     def update_scan_rays(self, drone_x, drone_y, hit_pixels, empty_endpoints, timestep):
-        """Try numba compiled integration for the standard log-odds settings."""
+        """Try Numba integration for the verified log-odds settings."""
         if integrate_scan_rays is None or (
             self.log_odd_plus, self.log_odd_minus, self.MIN_LOG_ODDS, self.MAX_LOG_ODDS,
         ) != (0.5, 0.5, -5.0, 5.0):

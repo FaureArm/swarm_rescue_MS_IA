@@ -45,7 +45,8 @@ ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
 
 def build_components(
     map_size: tuple[int, int] | None, *, planner: PathPlanner | None = None,
-    mission: Mission | None = None, debug_plot: bool = True, heading_goal: float | None = None,
+    mission: Mission | None = None, debug_plot: bool = config.DEBUG_PLOT_ENABLED,
+    heading_goal: float | None = None,
 ) -> DroneComponents:
     
     """Build fresh per-drone components after map dimensions are available."""
@@ -77,7 +78,7 @@ def build_components(
 
     ## Mapper ##
     mapper = LidarMapper(
-        map_size=map_size if map_size is not None else (2000, 2000),
+        map_size=map_size if map_size is not None else config.DEFAULT_MAP_SIZE,
         frontier_update_interval=config.FRONTIER_UPDATE_INTERVAL,
     )
 

@@ -2,6 +2,7 @@ import numpy as np
 from skimage.draw import line
 from skimage.morphology import isotropic_dilation
 
+from .. import config
 from ..world.grid import OccupancyGrid
 
 
@@ -24,7 +25,7 @@ def build_traversal_costs(
 
 
 def build_traversable_mask(
-    grid: OccupancyGrid, *, clearance_px: float = 15.0,
+    grid: OccupancyGrid, *, clearance_px: float = config.TRAVERSABLE_MASK_CLEARANCE_PX,
 ) -> np.ndarray:
     """Return a boolean [x, y] mask of free cells with obstacle clearance."""
 
