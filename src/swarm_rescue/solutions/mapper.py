@@ -6,7 +6,6 @@ from skimage.draw import line
 class LidarMapper:
 
     FRONTIER_UPDATE_INTERVAL = 100
-    WOUNDED_CLASSIFICATION_THRESHOLD = 10
 
     def __init__(self, map_size = (2000, 2000), frontier_update_interval = FRONTIER_UPDATE_INTERVAL):
         self.lidar_map_= set() # map holding hard pixels. Set to easily handle duplicates
@@ -18,6 +17,7 @@ class LidarMapper:
         self.frontier_update_interval_ = frontier_update_interval
         self.drone_spawn_position = None
         self.lidar_free_bearings = None
+        self.lidar_hits = None
 
     def set_map_size(self, map_size):
         """Set the playground dimensions and recreate the grid before mapping starts."""
@@ -46,25 +46,23 @@ class LidarMapper:
         directions = np.column_stack((np.cos(bearings), np.sin(bearings)))
         hits = estimator.position_ + ranges[valid, None] * directions
 
-        # PM TODO : compare with wounded person detection to avoid
-        # classify victim as obstacle
-        if len(semantic_state.wounded_position_list) > 0:
-            for wounded_position in semantic_state.wounded_position_list:
-                hits = [hit for hit in hits if np.linalg.norm(wounded_position - hit) > self.WOUNDED_CLASSIFICATION_THRESHOLD]
-
+        self.lidar_hits = hits
+        
         pixels = np.rint(hits).astype(int)
 
         return pixels
 
     def get_lidar_empties(self, drone_position, yaw, ranges, angles):
+
         if ranges is None:
             return np.empty((0, 2), dtype=int)
+
+        # self.lidar_empties = self.total_lidar_measures - self.lidar_hits
 
         ranges = np.asarray(ranges)
         angles = np.asarray(angles)
         # we get rays that are of beyond the max range
         valid = np.isfinite(ranges) & (ranges > self.max_lidar_range_)
-
 
         bearings = yaw + angles[valid]
         directions = np.column_stack((np.cos(bearings), np.sin(bearings)))
