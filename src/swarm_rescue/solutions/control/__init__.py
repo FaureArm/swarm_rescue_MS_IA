@@ -1,1 +1,1 @@
-from .pd_controller import PDController as PDController
+from .pd import PDController as PDController

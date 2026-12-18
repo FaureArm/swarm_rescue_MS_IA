@@ -23,13 +23,13 @@ from swarm_rescue.simulation.elements.normal_wall import NormalWall
 from swarm_rescue.simulation.elements.wounded_person import WoundedPerson
 from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
 from swarm_rescue.solutions.control import PDController
-from swarm_rescue.solutions.data_types import (
+from swarm_rescue.solutions.common.data_types import (
     Activity, MissionDecision, MotionReference, OccupancyGrid, Waypoint,
 )
-from swarm_rescue.solutions.navigation.astar import AStarPlanner
-from swarm_rescue.solutions.navigation.path_follower import PathFollower
-from swarm_rescue.solutions.navigation.traversability import build_traversable_mask
-from swarm_rescue.solutions.navigation.waypoints import WaypointProfile
+from swarm_rescue.solutions.navigation.global_planner.Astar import AStarPlanner
+from swarm_rescue.solutions.navigation.path_follower.waypoint_follower import PathFollower
+from swarm_rescue.solutions.navigation.global_planner.traversability import build_traversable_mask
+from swarm_rescue.solutions.navigation.path_follower.waypoints import WaypointProfile
 
 
 GOAL = np.array([-310.0, -140.0])  # 40 px above the stationary person.

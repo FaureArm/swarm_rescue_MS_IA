@@ -1,40 +1,47 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import config
-from .control.interface import Control
-from .control.pd_controller import PDController
-from .localisation.estimator import MeasuredState
-from .localisation.interface import Localisation
-from .mission.FrontierExploration import FrontierExplorer
-from .mission.RoomExplorer import RoomExplorer
-from .mission.interface import Mission
-from .mission.manager import MissionManager
-from .navigation.astar import AStarPlanner as DefaultPlanner
-from .navigation.interface import Navigation, PathPlanner
-from .navigation.navigator import Navigator
-from .navigation.path_follower import PathFollower
-from .navigation.waypoints import WaypointProfile
-from .visualization.debug_draw import DebugDraw
-from .visualization.interface import Visualization
-from .world.interface import World
-from .world.lidar_mapper import LidarMapper
-from .world.model import WorldModel
-from .world.semantic_tracker import SemanticTracker
-from .localisation.scan_matching_estimator import ScanMatchingEstimator
-from .navigation.grid_astar import GridAStarPlanner
-from .navigation.weighted_astar import WeightedAStarPlanner
-## example to test swapability
-# comment out to have the actual path planner or change the naming
-# this test planner just creates straight paths
-#from .navigation.straight_line import StraightLinePlanner as DefaultPlanner
+from .common import config
+from .common.data_types import MissionType
+from .control.controller import Control
+from .control.pd import PDController
+from .localisation.localisation import Localisation
+from .localisation.slam.scan_matching_estimator import ScanMatchingEstimator
+from .manager.manager import Manager
+from .manager.missionManager import MissionManager
+from .manager.missionSelection import GeneralistPolicy, MissionSelectionPolicy
+from .manager.missions.exploration.exploration import ExplorationMission
+from .manager.missions.exploration.explorationPolicy import ExplorationPolicy
+from .manager.missions.returnToBase.returnToBase import ReturnToBaseMission
+from .manager.missions.victimPickup.victimPickup import VictimPickupMission
+from .manager.missions.victimRescue.victimRescue import VictimRescueMission
+from .manager.missions.exploration.FrontierExploration import FrontierExplorer
+from .mapping.lidarMapper import LidarMapper
+from .navigation.global_planner.global_planner import PathPlanner
+from .navigation.global_planner.weighted_astar import WeightedAStarPlanner
+from .navigation.navigator import Navigation
+from .navigation.path_follower.waypoint_follower import PathFollower
+from .navigation.path_follower.waypoints import WaypointProfile
+from .navigation.route_navigation import Navigator
+from .perception.semanticDetection import SemanticTracker
+from .visualisation.debug_draw import DebugDraw
+from .visualisation.visualisation import Visualization
+from .worldModel.interface import World
+from .worldModel.worldModel import WorldModel
+
+# Alternative components for manual experiments.
+# from .localisation.estimator import MeasuredState
+# from .manager.missions.exploration.RoomExplorer import RoomExplorer
+# from .navigation.global_planner.Astar import AStarPlanner
+# from .navigation.global_planner.grid_astar import GridAStarPlanner
+# from .navigation.global_planner.straight_line import StraightLinePlanner
 
 
 @dataclass(frozen=True)
 class DroneComponents:
     localisation: Localisation
     world_model: World
-    mission: Mission
+    mission: Manager
     navigator: Navigation
     controller: Control
     visualization: Visualization | None
@@ -43,9 +50,24 @@ class DroneComponents:
 ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
 
 
+def build_mission_manager(
+    explorer: ExplorationPolicy, *, selection_policy: MissionSelectionPolicy | None = None,
+) -> MissionManager:
+    """Create fresh missions for one drone, independently of its selection policy."""
+    return MissionManager(
+        missions={
+            MissionType.EXPLORATION: ExplorationMission(explorer, config.FRONTIER_ARRIVAL_PX),
+            MissionType.VICTIM_PICKUP: VictimPickupMission(),
+            MissionType.VICTIM_RESCUE: VictimRescueMission(),
+            MissionType.RETURN_TO_BASE: ReturnToBaseMission(),
+        },
+        selection_policy=GeneralistPolicy() if selection_policy is None else selection_policy,
+    )
+
+
 def build_components(
     map_size: tuple[int, int] | None, *, planner: PathPlanner | None = None,
-    mission: Mission | None = None, debug_plot: bool = config.DEBUG_PLOT_ENABLED,
+    mission: Manager | None = None, debug_plot: bool = config.DEBUG_PLOT_ENABLED,
     heading_goal: float | None = None,
 ) -> DroneComponents:
     
@@ -56,22 +78,9 @@ def build_components(
         planner = WeightedAStarPlanner()
 
 
-    ## Mission Type and Explorer##
     if mission is None:
-        ## Explorer ##
         explorer = FrontierExplorer(config.MINIMUM_CLUSTER_SIZE, config.MINIMUM_DISTANCE_PX)
-
-        # explorer = RoomExplorer(
-        #     arrival_px=config.FRONTIER_ARRIVAL_PX,
-        #     clearance_px=config.CLEARANCE_PX,
-        #     frontier_fallback=FrontierExplorer(
-        #         minimum_cluster_size=15,
-        #         minimum_distance=0.0,
-        #     ),
-        # )
-
-        ## Mission Type ##
-        mission = MissionManager(explorer,frontier_arrival_px=config.FRONTIER_ARRIVAL_PX)
+        mission = build_mission_manager(explorer)
 
     ## Localiser ##
     localisation = ScanMatchingEstimator()

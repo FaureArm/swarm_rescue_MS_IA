@@ -9,11 +9,11 @@ import numpy as np
 from swarm_rescue.maps.map_intermediate_01 import MapIntermediate01
 from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
 from swarm_rescue.solutions.assembly import build_components
-from swarm_rescue.solutions.data_types import NavigationResult, NavigationStatus, Waypoint, WorldView
+from swarm_rescue.solutions.common.data_types import NavigationResult, NavigationStatus, Waypoint, WorldView
 from swarm_rescue.solutions.drone import RescueDrone
-from swarm_rescue.solutions.mission.manager import FixedGoalMission
-from swarm_rescue.solutions.navigation.path_follower import PathFollower
-from swarm_rescue.solutions.world.grid import OccupancyGrid
+from swarm_rescue.solutions.manager.missionManager import FixedGoalMission
+from swarm_rescue.solutions.navigation.path_follower.waypoint_follower import PathFollower
+from swarm_rescue.solutions.mapping.occupancyGrid import OccupancyGrid
 
 
 # Below the wall ending at y=-93, then above the wall ending at y=89.

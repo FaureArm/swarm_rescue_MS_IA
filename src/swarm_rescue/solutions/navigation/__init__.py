@@ -1,1 +1,1 @@
-from .navigator import Navigator as Navigator
+from .route_navigation import Navigator as Navigator

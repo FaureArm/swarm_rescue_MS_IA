@@ -4,17 +4,12 @@ from typing import TYPE_CHECKING
 
 from swarm_rescue.simulation.drone.controller import CommandsDict
 from swarm_rescue.simulation.drone.drone_abstract import DroneAbstract
-from swarm_rescue.simulation.ray_sensors.drone_semantic_sensor import DroneSemanticSensor
 
-from .data_types import Detection, NavigationResult, ObjectKind, Observations
+from .common.data_types import NavigationResult, Observations
+from .perception.semanticDetection import semantic_detections
 
 if TYPE_CHECKING:
     from .assembly import ComponentFactory
-
-_DETECTION_KINDS = {
-    DroneSemanticSensor.TypeEntity.WOUNDED_PERSON: ObjectKind.WOUNDED,
-    DroneSemanticSensor.TypeEntity.RESCUE_CENTER: ObjectKind.RESCUE_CENTER,
-}
 
 
 class RescueDrone(DroneAbstract):
@@ -41,18 +36,13 @@ class RescueDrone(DroneAbstract):
         self.world = parts.world_model.update(self)
         self.intent = parts.mission.update(self)
         self.navigation_result = parts.navigator.update(self)
-        commands = parts.controller.update(self)       
+        commands = parts.controller.update(self)
         if parts.visualization is not None:
             parts.visualization.update(self)
         return commands
 
     def read_observations(self) -> Observations:
-        detections = self.semantic_values()
-        observed_objects = tuple(
-            Detection(_DETECTION_KINDS[item.entity_type], item.distance, item.angle)
-            for item in (() if detections is None else detections)
-            if item.entity_type in _DETECTION_KINDS
-        )
+        observed_objects = semantic_detections(self.semantic_values())
         ranges = self.lidar_values()
         odometry = self.odometer_values()
         return Observations(

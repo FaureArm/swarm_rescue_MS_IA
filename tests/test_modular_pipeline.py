@@ -6,16 +6,16 @@ import numpy as np
 import pytest
 
 from swarm_rescue.simulation.drone.drone_abstract import DroneAbstract
-from swarm_rescue.solutions.assembly import build_components
-from swarm_rescue.solutions.data_types import (
-    Activity, Detection, MissionIntent, MovementMode, NavigationResult, NavigationStatus, ObjectKind, Observations,
+from swarm_rescue.solutions.assembly import build_components, build_mission_manager
+from swarm_rescue.solutions.common.data_types import (
+    Detection, MissionIntent, MissionType, MovementMode, NavigationResult, NavigationStatus, ObjectKind, Observations,
     StateEstimate, WorldView,
 )
 from swarm_rescue.solutions.drone import RescueDrone
-from swarm_rescue.solutions.mission.manager import FixedGoalMission
-from swarm_rescue.solutions.navigation.straight_line import StraightLinePlanner
-from swarm_rescue.solutions.visualization.debug_draw import DebugDraw
-from swarm_rescue.solutions.world.grid import OccupancyGrid
+from swarm_rescue.solutions.manager.missionManager import FixedGoalMission
+from swarm_rescue.solutions.navigation.global_planner.straight_line import StraightLinePlanner
+from swarm_rescue.solutions.visualisation.debug_draw import DebugDraw
+from swarm_rescue.solutions.mapping.occupancyGrid import OccupancyGrid
 
 
 START = np.array([-60.0, 0.0])
@@ -106,7 +106,7 @@ def test_route_reused_then_replanned_on_new_goal(flight):
         goal = GOAL
 
         def update(self, drone):
-            return MissionIntent(Activity.EXPLORING, self.goal, MovementMode.PLANNED)
+            return MissionIntent(self.goal, MovementMode.PLANNED)
 
     mission = ChangingMission()
     drone, tick = flight(KnownWorld(), mission=mission, planner=planner)
@@ -138,11 +138,12 @@ def test_pickup_blocked_return_and_release(flight):
     drone, tick = flight(world, planner=planner, localisation=ExactPose())
 
     assert tick(0)["grasper"] == 1
-    assert drone.intent.activity is Activity.GRASPING_WOUNDED
+    assert drone.parts.mission.active_mission is MissionType.VICTIM_PICKUP
     assert planner.calls == 0  # Close approach requests direct movement.
 
     commands = tick(1, position=GOAL, holding=True)
-    assert drone.intent.activity is Activity.SEARCHING_RESCUE_CENTER
+    assert drone.parts.mission.active_mission is MissionType.VICTIM_RESCUE
+    assert drone.intent.mode is MovementMode.PLANNED
     assert drone.navigation_result.status is NavigationStatus.BLOCKED
     assert commands == dict(forward=0.0, lateral=0.0, rotation=0.0, grasper=1)
     assert tick(2, position=GOAL, holding=True)["grasper"] == 1
@@ -152,12 +153,118 @@ def test_pickup_blocked_return_and_release(flight):
     assert drone.pose is None
     detections = (Detection(ObjectKind.RESCUE_CENTER, 15.0, 0.0),)
     assert tick(4, position=GOAL, holding=True, detections=detections)["grasper"] == 1
-    assert drone.intent.activity is Activity.DROPPING_AT_RESCUE_CENTER
+    assert drone.parts.mission.active_mission is MissionType.VICTIM_RESCUE
     assert drone.intent.mode is MovementMode.DIRECT
 
     world.wounded = ()
     assert tick(5, position=GOAL)["grasper"] == 0
-    assert drone.intent.activity is Activity.RETURNING_HOME
+    assert drone.parts.mission.active_mission is MissionType.RETURN_TO_BASE
+    np.testing.assert_array_equal(drone.intent.destination, START)
+
+
+def test_pickup_retains_target_and_resumes_exploration_on_release(flight):
+    class Explorer:
+        def candidates(self, world, drone_position):
+            return np.array([GOAL])
+
+    world = KnownWorld()
+    manager = build_mission_manager(Explorer())
+    drone, tick = flight(world, mission=manager, planner=StraightLinePlanner())
+    victim = np.array([-45.0, 0.0])
+    world.wounded = (victim,)
+    tick(0)
+    world.wounded = ()
+    assert tick(1)["grasper"] == 1
+    np.testing.assert_array_equal(drone.intent.destination, victim)
+    tick(2, holding=True)
+    assert manager.active_mission is MissionType.VICTIM_RESCUE
+    assert tick(3)["grasper"] == 0
+    assert manager.active_mission is MissionType.EXPLORATION
+    np.testing.assert_array_equal(drone.intent.destination, GOAL)
+
+
+def test_victim_preempts_return_and_another_can_be_picked_up_on_release(flight):
+    world = KnownWorld()
+    drone, tick = flight(world)
+    tick(0)
+    np.testing.assert_array_equal(drone.intent.destination, START)
+    assert drone.parts.mission.active_mission is MissionType.RETURN_TO_BASE
+    world.wounded = (GOAL,)
+    tick(1)
+    assert drone.parts.mission.active_mission is MissionType.VICTIM_PICKUP
+    tick(2, holding=True)
+    world.wounded = (START,)
+    assert tick(3)["grasper"] == 1
+    assert drone.parts.mission.active_mission is MissionType.VICTIM_PICKUP
+    np.testing.assert_array_equal(drone.intent.destination, START)
+
+
+@pytest.mark.parametrize("at_home", [False, True])
+def test_return_without_victims_rechecks_once_per_frontier_revision(flight, at_home):
+    class RefreshingWorld(KnownWorld):
+        revision = 1
+
+        def update(self, drone):
+            return WorldView(self.grid, frontier_revision=self.revision)
+
+    class Explorer:
+        def __init__(self):
+            self.checks = []
+
+        def candidates(self, world, drone_position):
+            self.checks.append(world.frontier_revision)
+            if world.frontier_revision == 1:
+                return np.array([GOAL])
+            if world.frontier_revision == 4:
+                return np.array([[0.0, 60.0]])
+            return np.empty((0, 2))
+
+    class ExactPose:
+        def update(self, drone):
+            return StateEstimate(drone.tick_observations.position, 0.0, np.zeros(2))
+
+    world, explorer = RefreshingWorld(), Explorer()
+    manager = build_mission_manager(explorer)
+    drone, tick = flight(world, mission=manager, localisation=ExactPose(), planner=StraightLinePlanner())
+    tick(0)
+    np.testing.assert_array_equal(drone.intent.destination, GOAL)
+    world.revision = 2
+    tick(1, position=GOAL)
+    assert manager.active_mission is MissionType.RETURN_TO_BASE
+    np.testing.assert_array_equal(drone.intent.destination, START)
+
+    position = START if at_home else GOAL
+    tick(2, position=position)
+    world.revision = 3
+    tick(3, position=position)
+    tick(4, position=position)
+    assert manager.active_mission is MissionType.RETURN_TO_BASE
+    assert explorer.checks == [1, 2, 3]
+    np.testing.assert_array_equal(drone.intent.destination, START)
+
+    world.revision = 4
+    tick(5, position=position)
+    assert manager.active_mission is MissionType.EXPLORATION
+    assert explorer.checks == [1, 2, 3, 4]
+    np.testing.assert_array_equal(drone.intent.destination, [0.0, 60.0])
+
+
+def test_selection_policy_can_override_victim_priority(flight):
+    class StayHome:
+        def select(self, context, active, status=None):
+            return MissionType.RETURN_TO_BASE
+
+    class UnusedExplorer:
+        def candidates(self, world, drone_position):
+            pytest.fail("The selected mission should not request frontiers")
+
+    world = KnownWorld()
+    world.wounded = (GOAL,)
+    manager = build_mission_manager(UnusedExplorer(), selection_policy=StayHome())
+    drone, tick = flight(world, mission=manager)
+    assert tick(0)["grasper"] == 0
+    tick(1)
+    assert manager.active_mission is MissionType.RETURN_TO_BASE
     np.testing.assert_array_equal(drone.intent.destination, START)
 
 
