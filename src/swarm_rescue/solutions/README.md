@@ -11,14 +11,14 @@ fresh components when a drone is constructed or reset.
 Run these commands from the repository root.
 
 ```bash
-# Default evaluation plan
+# Default evaluation plan (all drones configured by each map)
 uv run python -m swarm_rescue.launcher
-
-# Full swarm (evaluation plans default to a single drone)
-uv run python -m swarm_rescue.launcher --normal
 
 # Exploration test
 uv run python -m swarm_rescue.launcher --config config/test_exploration_eval_plan.yml --seed 42
+
+# Exploration test with a single drone
+uv run python -m swarm_rescue.launcher --config config/test_exploration_eval_plan.yml --seed 42 --single-drone
 
 # Special zones test (no communication, no GPS and kill zones)
 uv run python -m swarm_rescue.launcher --config config/test_special_zones_eval_plan.yml --seed 42

@@ -170,7 +170,7 @@ class MapAbstract(ABC):
     def limit_to_single_drone(self) -> None:
         """
         Keep only the first drone declared by the map, removing the others
-        from the playground. Used by the launcher's default single-drone
+        from the playground. Used by the launcher's optional single-drone
         mode, so that a solution can be tested or debugged with a single
         drone on maps that normally spawn a whole swarm.
         """

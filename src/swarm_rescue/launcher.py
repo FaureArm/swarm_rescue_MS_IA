@@ -79,7 +79,7 @@ class Launcher:
     seed: Optional[int]
 
     def __init__(self, config_path: Optional[str] = None, seed: Optional[int] = None,
-                single_drone: bool = True) -> None:
+                single_drone: bool = False) -> None:
         """
         Initializes the Launcher.
 
@@ -89,10 +89,8 @@ class Launcher:
                 round derives its own seed from it (``seed + num_round``), so a
                 whole evaluation is reproducible. None (the default) leaves the
                 evaluation non-reproducible.
-            single_drone (bool): When True (the default), only the first drone
-                declared by each map is kept, the others are removed before the
-                round starts. Set to False (the ``--normal`` CLI option) to run
-                the full swarm as configured by each map.
+            single_drone (bool): Keep only the first drone on each map when True.
+                The default runs all drones configured by the map.
         """
         self.team_info = TeamInfo()
 
@@ -436,14 +434,13 @@ if __name__ == "__main__":
                         help="Base seed for the simulation. When set, the evaluation is "
                              "reproducible: each round derives its own seed (seed + round "
                              "number). Omit for the previous non-reproducible behavior.")
-    parser.add_argument("--normal", action="store_true",
-                        help="Run the full swarm as configured by each map. By default, "
-                             "only the first drone is kept and the others are removed "
-                             "before each round starts.")
+    parser.add_argument("--single-drone", action="store_true",
+                        help="Keep only the first drone on each map. The default runs "
+                             "all drones configured by the map.")
     args = parser.parse_args()
 
     launcher = Launcher(config_path=args.config, seed=args.seed,
-                       single_drone=not args.normal)
+                       single_drone=args.single_drone)
     success = launcher.go(stop_at_first_crash=args.stop_at_first_crash,
                           hide_solution_output=args.hide_solution_output,
                           headless=args.headless)
