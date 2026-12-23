@@ -167,6 +167,23 @@ class MapAbstract(ABC):
         """
         return self._number_wounded_persons
 
+    def limit_to_single_drone(self) -> None:
+        """
+        Keep only the first drone declared by the map, removing the others
+        from the playground. Used by the launcher's default single-drone
+        mode, so that a solution can be tested or debugged with a single
+        drone on maps that normally spawn a whole swarm.
+        """
+        assert self._playground is not None, \
+            "The map must be built before trimming its drones."
+        if len(self._drones) <= 1:
+            return
+        kept_drone = self._drones[0]
+        for drone in self._drones[1:]:
+            self._playground.remove(drone, definitive=True)
+        self._drones = [kept_drone]
+        self._number_drones = 1
+
     @property
     def size_area(self) -> Tuple[int, int]:
         """
