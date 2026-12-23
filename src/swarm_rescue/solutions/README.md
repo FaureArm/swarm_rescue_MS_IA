@@ -1,77 +1,245 @@
-# Drone solutions
+# Swarm Rescue drone solution
 
-The evaluation drone selects exploration waypoints from frontier clusters and
-flies towards them using a PD controller. Mapping is enabled by default, and
-each drone has its own components, state and occupancy grid. The manual
-waypoint mission remains available for experiments.
+Each drone explores LiDAR frontiers, approaches visible victims and carries them
+to a rescue center. The solution keeps an independent map, pose estimate and
+mission state for each drone. [MyDroneEval](my_drone_eval.py) is the simulator
+entry point. [Assembly](assembly.py) chooses the implementations and creates
+fresh components when a drone is constructed or reset.
 
-## Files
+## Run locally
 
-| File | What it contains / does |
-| --- | --- |
-| `my_drone_eval.py` | Configures the evaluation drone's exploration mission and mapper using experiment constants. `exploration_components()` shares one mapper between drone and mission; `waypoint_components(mapping=False)` retains flight without mapping. |
-| `drone.py` | Contains `RescueDrone`: updates mapping, measured state, mission and control each simulation step, and returns movement and grasper commands. |
-| `localisation.py` | Contains `MeasuredState`: stores measured position, heading and velocity. |
-| `mission_planner.py` | Contains `FrontierExplorationMission`, which reselects a goal on frontier refresh or arrival, and the manual `WaypointMission`. Both return a `MissionDecision` containing destination and grasper intent. |
-| `data_types.py` | Contains `OccupancyGrid` with bounded evidence, observation history, four-state classification and a frontier-cell mask; also `MissionDecision` and the currently unused `Waypoint` type. |
-| `control.py` | Contains the PD waypoint controller: calculates forward/lateral thrust and rotation from the target, measured position, velocity and heading. Limits thrust and holds the initial heading unless another is supplied. |
-| `mapper.py` | Contains `LidarMapper`: updates occupied pixels and the occupancy grid, caches frontiers, groups clusters and selects free-cell candidate waypoints. Current experiments use ground-truth pose. |
-| `debug_draw.py` | Draws the goal and map pixels in the simulator; the Matplotlib occupancy plot shows frontier cells, all eligible per-cluster candidates and the chosen goal. |
-| `my_drone_map_building.py` | Keeps the existing `MyDroneMapper` class name for scripts that use it; creates a `RescueDrone` with mapping enabled. |
-| `navigation.py` | Empty for now. Will contain route planning and path following to turn a mission destination into the next motion target. |
-| `swarm_coordination.py` | Empty for now. Will use the communicator to exchange peer data and propose assignments for the mission to accept. |
-
-Flight currently goes straight towards the exploration destination. Route
-planning, obstacle clearance, coordinated exploration and retrieval behavior
-remain future work; the current mission keeps the grasper open.
-
-`tests/test_rescue_drone.py` compares the refactor with the original commands and
-map pixels, checks independent drone state, and runs short simulation tests.
-`tests/fixtures/waypoint_baseline/` holds the original code used for comparison.
-
-## Roadmap
-
-1. **Probabilistic occupancy grid:** Replace the current permanent set of occupied pixels with an evolving representation of occupied, free, and unknown space.
-
-   -> **DONE:** Pixel-size cells with bounded log odds, observation timestamps, bounds filtering, and separate free, occupied, unknown, and uncertain labels.
-
-2. **Obstacle inflation:** Account for the drone's physical dimensions and safety margins.
-
-   -> **DEFERRED:** Clearance representation and update strategy remain undecided.
-
-3. **Grid collision checking:** Determine whether a planned path intersects occupied or unsafe space.
-4. **Path planning:** Initially implement A*, with the possibility of experimenting with Theta*, D* Lite, or other planners.
-5. **Path following:** Allow the drone to follow a path without stopping at every intermediate waypoint. Eventually support reference velocity, heading, and trajectory tracking.
-6. **Online replanning:** Update planned routes as new obstacles are discovered or better routes become available.
-7. **Frontier-based exploration:** Automatically select informative destinations for exploration.
-
-   -> **PROTOTYPE DONE:** Cached frontier masks, connected clusters, and distance-based waypoint selection drive exploration; candidates and the selected goal are visualized, while obstacle-aware trajectories remain pending.
-
-8. **Swarm coordination:** Enable drones to exchange map information, coordinate exploration, and distribute rescue objectives.
-
-   -> **TODO:** Each drone currently keeps its own map; map sharing and coordinated assignments are not implemented.
-
-## Run
-
-Run these commands from the repository root using the existing `.venv`.
-`SWARM_RESCUE_USE_SHADERS` selects GPU shaders (`1`) or CPU sensor calculations
-(`0`). `SWARM_RESCUE_ALLOW_TRUE_STATE` permits (`1`) or blocks (`0`) ground-truth
-reads during control; measured sensors remain noisy in either case.
-
-The current mapper needs ground-truth access. The commands marked
-"ground-truth access blocked" raise `TrueStateAccessError` when mapping runs.
-Flight without a mapper can run with ground-truth access blocked.
+Run these commands from the repository root.
 
 ```bash
-# Shaders enabled, ground-truth access enabled (eval)
-SWARM_RESCUE_USE_SHADERS=1 SWARM_RESCUE_ALLOW_TRUE_STATE=1 uv run -m swarm_rescue.launcher
+# Default evaluation plan (all drones configured by each map)
+uv run python -m swarm_rescue.launcher
 
-# Shaders disabled, ground-truth access enabled (experiments)
-SWARM_RESCUE_USE_SHADERS=0 SWARM_RESCUE_ALLOW_TRUE_STATE=1 uv run -m examples.test_basic_control
+# Exploration test
+uv run python -m swarm_rescue.launcher --config config/test_exploration_eval_plan.yml --seed 42
 
-# Shaders enabled, ground-truth access blocked
-SWARM_RESCUE_USE_SHADERS=1 SWARM_RESCUE_ALLOW_TRUE_STATE=0 uv run -m swarm_rescue.launcher
+# Exploration test with a single drone
+uv run python -m swarm_rescue.launcher --config config/test_exploration_eval_plan.yml --seed 42 --single-drone
+
+# Special zones test (no communication, no GPS and kill zones)
+uv run python -m swarm_rescue.launcher --config config/test_special_zones_eval_plan.yml --seed 42
 ```
 
-Append `--config config/<plan>.yml` to choose an evaluation plan, or `--headless`
-to hide the window (a display/OpenGL context is still required).
+Prefix any launcher command with `PYGLET_AUDIO=silent SWARM_RESCUE_USE_SHADERS=0
+SWARM_RESCUE_ALLOW_TRUE_STATE=0` to mute audio, use CPU sensor calculations and
+block ground-truth access during control. Add `--headless` to hide the window.
+Headless runs still need an OpenGL context. Set `DEBUG_PLOT_ENABLED` in
+[common/config.py](common/config.py) to inspect the occupancy grid and navigation
+outputs.
+
+## How the modules work together
+
+[RescueDrone.control()](drone.py) calls the modules in a fixed order on each
+simulator tick. Modules exchange records defined in [common/data_types.py](common/data_types.py).
+The context protocols in each package describe which fields a module can use.
+
+```mermaid
+flowchart LR
+    O["Measured sensors → Observations"] --> L[Localisation]
+    O --> W["World model"]
+    L -->|StateEstimate| W
+    W -->|WorldView| M["Mission manager"]
+    M -->|MissionIntent| N[Navigation]
+    M -->|Grasper and facing intent| C[Control]
+    N -->|NavigationResult| C
+    C --> A[Simulator commands]
+    N -.->|Feedback on the next tick| M
+```
+
+Destinations and routes use world `[x, y]` positions in pixels. Occupancy and
+traversal arrays are indexed by grid cell `[x, y]`. Use the grid's coordinate
+conversion methods at that boundary. Treat arrays and maps borrowed through
+context records as read-only.
+
+When pose is unavailable, the world model retains the grid and omits wounded
+positions for that tick. Mission updates pause, and control sends zero movement
+while preserving the observed grasper state.
+
+## Extend a module
+
+Start with the module's interface and the records it exchanges. Keep tuning
+defaults in [common/config.py](common/config.py), per-drone instances in
+[assembly.py](assembly.py), and the tick order in [drone.py](drone.py).
+If a module needs a new input, add it to the appropriate shared record or
+context protocol, update its producer, then update the consumers. Document its
+units, when it is available, and what a missing value means.
+
+The names `NewEstimator`, `NewMission` and similar names below stand for
+implementations supplied by the contributor.
+
+### Localisation
+
+Localisation transforms measured `Observations` into a `StateEstimate`.
+The current [scan-matching estimator](localisation/slam/scan_matching_estimator.py)
+uses odometry and LiDAR for tracking, with GPS, compass and Kalman estimation
+for initialisation and fallback.
+
+1. **Implement.** Make `NewEstimator.update(context)` satisfy
+   [`Localisation`](localisation/localisation.py). Read `context.tick_observations`
+   and return position in world pixels, yaw in radians, and velocity in pixels
+   per tick. Return `None` when a complete estimate is unavailable.
+2. **Wire it in.** Instantiate `NewEstimator` in `build_components()` and assign
+   it to `DroneComponents.localisation`. The same estimate feeds mapping,
+   perception, mission selection, navigation and control.
+3. **Verify.** Exercise startup, valid readings, missing readings and recovery.
+   Check both the returned pose and the downstream response to `None`.
+
+### Mapping
+
+[`LidarMapper`](mapping/lidarMapper.py) integrates LiDAR using the estimated
+pose and publishes the [occupancy grid](mapping/occupancyGrid.py), frontier mask
+and frontier revision. Exploration uses the frontier revision to recognise a
+refresh. The navigator uses the grid's planning revision when deciding whether
+to rebuild its traversal costs for a planning request.
+
+1. **Implement.** Change scan integration in the mapper and cell evidence or
+   classification in the grid. A replacement `NewMapper` implements
+   [`Mapping`](mapping/mapping.py). Its `integrate()` method receives pose,
+   scan ranges, bearings and timestep. Its properties expose the grid and
+   frontier state.
+2. **Wire it in.** Construct the mapper in `build_components()` and pass it
+   to `WorldModel(mapper, tracker)`. Keep the frontier revision coupled to
+   publishing a refreshed mask.
+3. **Verify.** Feed a deterministic scan and check free cells, occupied
+   endpoints, coordinate conversion and frontier revision. The
+   [grid tests](../../../tests/test_grid.py) cover cell and coordinate behavior.
+
+### Perception and world model
+
+[`semantic_detections()`](perception/semanticDetection.py) translates simulator
+hits into `Detection` records. The tracker projects detections into world
+coordinates. [`WorldModel`](worldModel/worldModel.py) calls the mapper and
+tracker, then publishes `WorldView`. Visible wounded positions are refreshed
+each tick. The first observed rescue-center position persists.
+
+1. **Implement.** For a new observation kind, add an `ObjectKind` and update
+   the simulator-to-solution mapping in `semantic_detections()`. Process it in
+   the tracker. For a change to what the tracker returns, update
+   [`ObjectTracking`](perception/perception.py) and its caller together.
+2. **Wire it in.** Select the tracker in `build_components()` and pass it to
+   `WorldModel`. If downstream modules need the result, add it to
+   `WorldView` and populate it in `WorldModel.update()`. Consumers can then
+   access it through `context.world`.
+3. **Verify.** Use a known pose and detection to check the world coordinates.
+   Check the field when a detection disappears or the pose becomes unavailable,
+   according to the field's intended lifetime.
+
+### Mission selection and execution
+
+[`MissionManager`](manager/missionManager.py) and
+[`GeneralistPolicy`](manager/missionSelection.py) form a finite state machine.
+The manager runs the selected mission. The policy selects the active mission
+before execution and may select again after a result other than `RUNNING`.
+Several transitions can happen on one tick, and only the final intent reaches
+navigation.
+
+1. **Implement.** Add a `MissionType` member and implement a class under
+   [`manager/missions/`](manager/missions/) that satisfies
+   [`Mission.update(context) -> MissionResult`](manager/missions/missions.py).
+   Store progress on the mission instance. Return a `MissionIntent` for the
+   current tick and a `MissionStatus` for the policy.
+2. **Wire it in.** In `build_mission_manager()`, register the new member and
+   a fresh mission instance. Update the selection policy with the entry,
+   interruption and exit conditions. Every mission the policy selects needs
+   a registered implementation.
+3. **Verify.** Test entry, continuation and exit. Navigation feedback comes
+   from the previous tick. Before acting on `ARRIVED` or `BLOCKED`, check
+   that `context.previous_mission` and the prior navigation request match
+   the goal your mission is waiting on. Exercise a same-tick handoff to
+   check that transition rules do not form a cycle.
+
+For example, add `MissionType.NEW_MISSION: NewMission(...)` to the
+`missions` dictionary passed to `MissionManager` in `build_mission_manager()`.
+
+`MissionResult(intent)` defaults to `RUNNING`. Use `NO_OBJECTIVE` when a
+mission has no goal, and define the policy's response. For `DIRECT`
+movement, navigation reports `FOLLOWING`. Use the mission's own completion
+condition when it needs to know whether a direct action succeeded.
+
+To change mission priorities, pass a
+`MissionSelectionPolicy` to `build_mission_manager(selection_policy=...)`.
+To change where exploration proposes to go, pass an implementation of
+[`ExplorationPolicy`](manager/missions/exploration/explorationPolicy.py)
+as the explorer. Its `candidates()` method returns world-coordinate destinations.
+
+### Navigation
+
+[`Navigator`](navigation/route_navigation.py) converts the mission intent
+into a `NavigationResult`. In `PLANNED` mode, Weighted A* produces a route,
+[`WaypointProfile`](navigation/path_follower/waypoints.py) prepares waypoints,
+and the follower generates a `MotionReference`. `DIRECT` forwards a position
+target. `IDLE` clears the route.
+
+| Change | Implement | Wire it in |
+| --- | --- | --- |
+| Route search | Implement [`PathPlanner.plan_path()`](navigation/global_planner/global_planner.py). The grid-indexed traversal array uses positive values for allowed cells and zero for blocked cells. Return ordered world coordinates with the exact start and goal, or `None`. | Pass the instance as `build_components(..., planner=NewPlanner())`. |
+| Waypoint spacing or speed targets | Modify `WaypointProfile.prepare()` or `calculate_speeds()`. | Pass the configured profile to `Navigator` in `build_components()`. |
+| Following waypoints | Implement [`Tracking`](navigation/path_follower/path_follower.py). `load()` replaces the route and resets progress. `track(pose)` returns a motion reference. | Pass a fresh follower instance to `Navigator` in `build_components()`. |
+| Route reuse, arrival and retry rules | Update the navigator's handling of `MissionIntent` and `NavigationStatus`. | The manager receives the resulting status on the next tick. |
+
+**Verify.** Use a clear route, a blocked route, and a destination change to
+check the results returned to the manager and controller. For a follower or
+waypoint change, check progress along a route with a turn and after route
+replacement. The [pipeline tests](../../../tests/test_modular_pipeline.py)
+show how to inject a planner and check both reachable and blocked goals.
+
+### Control
+
+[`PDController`](control/pd.py) combines pose, the navigation motion reference
+and mission intent into body-frame movement and a grasper command.
+
+1. **Implement.** For a control-law change, work in `pd.py`. A replacement
+   `NewController` implements [`Control.update(context)`](control/controller.py)
+   and returns `CommandsDict` with `forward`, `lateral`, `rotation` and
+   `grasper`. Keep the grasper command tied to mission intent.
+2. **Wire it in.** Set `controller` in `build_components()`. Put tunable gains
+   and limits in `common/config.py`.
+3. **Verify.** Check movement at nonzero yaw, a valid pose without a motion
+   reference, and unavailable pose. The current PD controller brakes when
+   a pose is available without a target. Without pose, it sends zero motion
+   and still forwards the grasper command.
+
+### Visualisation
+
+[`DebugDraw`](visualisation/debug_draw.py) reads the current pose, world,
+intent and navigation result after command calculation.
+
+1. **Implement.** For an existing plot change, update the artists in
+   `DebugDraw`. A replacement renderer implements
+   [`Visualization.update(context)`](visualisation/visualisation.py) using
+   the fields on `DebugContext`.
+2. **Wire it in.** Construct the renderer under the debug flag in
+   `build_components()`. Enable it through `DEBUG_PLOT_ENABLED` in
+   `common/config.py`.
+3. **Verify.** Render a tick with data and a tick without it. Check that
+   outdated routes, goals or other overlays clear when their inputs disappear.
+
+### Local planning, communication and coordination
+
+The [local planner](navigation/local_planner/local_planner.py),
+[communication](communication/communication.py) and
+[coordination](coordination/coordination.py) have no active implementation
+in the default pipeline. Extending one requires defining its inputs, output
+and tick placement in addition to implementing the module.
+
+| Module | Integration boundary | What to verify |
+| --- | --- | --- |
+| Local planning | Navigation produces the motion reference that control consumes. Define the local planner's inputs and call it at the appropriate point in navigation. | Check the motion reference on a clear route and when the module changes it. |
+| Communication | The simulator calls [`define_message_for_all()`](../../../API.md#9-communication) for outgoing messages and exposes received messages through the communicator. The default solution sends `None`. | Check normal delivery and behavior with absent, invalid or disabled messages. |
+| Coordination | The mission selection policy is where any coordination input would affect the active mission. Define which fields it needs before extending the selection context. | Check that the policy has a defined response with and without coordination input. |
+
+## Verify a change
+
+Run the focused checks from the repository root with the dev dependencies
+installed. The pipeline tests exercise mission handoffs and planner substitution,
+the grid tests cover mapping operations, and the participant API tests check
+that solution code uses the simulator's public interface.
+
+```bash
+PYGLET_AUDIO=silent MPLBACKEND=Agg uv run --extra dev python -m pytest -q \
+  tests/test_modular_pipeline.py tests/test_grid.py tests/test_participant_api.py
+```
