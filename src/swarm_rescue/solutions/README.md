@@ -14,6 +14,9 @@ Run these commands from the repository root.
 # Default evaluation plan
 uv run python -m swarm_rescue.launcher
 
+# Full swarm (evaluation plans default to a single drone)
+uv run python -m swarm_rescue.launcher --normal
+
 # Exploration test
 uv run python -m swarm_rescue.launcher --config config/test_exploration_eval_plan.yml --seed 42
 
