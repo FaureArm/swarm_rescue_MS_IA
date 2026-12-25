@@ -18,5 +18,6 @@ class Mapping(Protocol):
 
     def integrate(
         self, pose: StateEstimate, ranges: np.ndarray | None,
-        angles: np.ndarray | None, timestep: int,
+        angles: np.ndarray | None, timestep: int, *,
+        wounded_positions: tuple[np.ndarray, ...] = (),
     ) -> None: ...

@@ -170,6 +170,25 @@ class OccupancyGrid:
             if in_bounds.any():
                 self._mark_observed((x[in_bounds], y[in_bounds]), timestep)
     
+    def mark_free(self, center, radius, timestep):
+        """Mark cells within radius of a world position as observed free space."""
+        if not np.isfinite(timestep) or timestep < 0:
+            raise ValueError("Observation timestep must be finite and nonnegative")
+
+        center_x, center_y, in_bounds = self.world_to_grid(center[0], center[1])
+        if not in_bounds:
+            return
+        center_x, center_y = int(center_x), int(center_y)
+        span = int(np.ceil(radius))
+        for dx in range(-span, span + 1):
+            for dy in range(-span, span + 1):
+                if dx * dx + dy * dy > radius ** 2:
+                    continue
+                x, y = center_x + dx, center_y + dy
+                if 0 <= x < self.width and 0 <= y < self.height:
+                    self.log_odds[x, y] = self.MIN_LOG_ODDS
+                    self._mark_observed((x, y), timestep)
+
     @staticmethod
     @cache
     def _hit_inflation_offsets(radius):

@@ -19,8 +19,13 @@ class WorldModel:
         # Victims are visible for one tick. The first known rescue center persists.
         self.wounded = ()
         if pose is not None:
-            self._mapper.integrate(pose, readings.ranges, readings.bearings, readings.timestep)
-            self.wounded, self.rescue_center = self._semantic_tracker.update(pose, readings.detections)
+            self.wounded, self.rescue_center = self._semantic_tracker.update(
+                pose, readings.detections,
+            )
+            self._mapper.integrate(
+                pose, readings.ranges, readings.bearings, readings.timestep,
+                wounded_positions=self.wounded,
+            )
 
         return WorldView(
             grid=self._mapper.grid,

@@ -130,10 +130,26 @@ class LidarMapper:
             self.frontier_revision += 1
 
 
-    def integrate(self, pose, ranges, angles, timestep):
+    def apply_wounded_positions(self, hit_pixels, wounded_positions, timestep):
+        centers = np.asarray(wounded_positions, dtype=float).reshape(-1, 2)
+        radius = config.WOUNDED_FREE_RADIUS_PX
+        limit = int(np.ceil(radius))
+        for center in centers:
+            distances = np.linalg.norm(hit_pixels - center, axis=1)
+            hit_pixels = hit_pixels[distances > radius]
+            self.occupancy_grid_.mark_free(center, radius, timestep)
+            x, y = np.rint(center).astype(int)
+            for dx in range(-limit, limit + 1):
+                for dy in range(-limit, limit + 1):
+                    if dx * dx + dy * dy <= radius ** 2:
+                        self.lidar_map_.discard((x + dx, y + dy))
+        return hit_pixels
+
+    def integrate(self, pose, ranges, angles, timestep, *, wounded_positions=()):
         hit_pixels = self.get_lidar_hits(pose.position, pose.yaw, ranges, angles)
+        hit_pixels = self.apply_wounded_positions(hit_pixels, wounded_positions, timestep)
         self.update_lidar_map(pose.position, pose.yaw, ranges, angles, hit_pixels=hit_pixels)
-        self.update_occupancy_grid(pose.position, pose.yaw, ranges, angles, timestep, hit_pixels=hit_pixels,)
+        self.update_occupancy_grid(pose.position, pose.yaw, ranges, angles, timestep, hit_pixels=hit_pixels)
 
     @property
     def grid(self) -> OccupancyGrid:

@@ -13,6 +13,7 @@ MIN_LOG_ODDS = -5.0  # Clamp accumulated evidence
 MAX_LOG_ODDS = 5.0
 FREE_LOG_ODDS_THRESHOLD = -0.1  # Observed cells between thresholds are uncertain
 OCCUPIED_LOG_ODDS_THRESHOLD = 0.1
+WOUNDED_FREE_RADIUS_PX = 28.0  # LiDAR hits/cells around a detected wounded person are treated as free space
 
 # --- Mission and frontier exploration ---
 
@@ -86,5 +87,5 @@ FACE_TARGET_TURN_RESPONSE_SCALE = 0.5  # Scale the turn response relative to the
 
 # --- Debug visualization ---
 
-DEBUG_PLOT_ENABLED = False
+DEBUG_PLOT_ENABLED = True
 DEBUG_PLOT_INTERVAL_TICKS = 10
