@@ -1,8 +1,10 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .common import config
 from .common.data_types import MissionType
+from .communication.communication import Communication
+from .communication.drone_communication import DroneCommunication
 from .control.controller import Control
 from .control.pd import PDController
 from .localisation.localisation import Localisation
@@ -45,6 +47,7 @@ class DroneComponents:
     navigator: Navigation
     controller: Control
     visualization: Visualization | None
+    communication: Communication = field(default_factory=DroneCommunication)
 
 
 ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]
