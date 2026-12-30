@@ -1,6 +1,7 @@
 """Exercise planner substitution through RescueDrone.control with a known map."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -48,12 +49,14 @@ class CountingStraightLinePlanner(StraightLinePlanner):
         return super().plan_path(grid, start, goal, traversable=traversable)
 
 
+def init_drone_without_simulator(drone, **kwargs):
+    drone.size_area = SIZE
+    drone.communicator = SimpleNamespace(received_messages=[])
+
+
 @pytest.fixture
 def flight(monkeypatch):
-    def init(drone, **kwargs):
-        drone.size_area = SIZE
-
-    monkeypatch.setattr(DroneAbstract, "__init__", init)
+    monkeypatch.setattr(DroneAbstract, "__init__", init_drone_without_simulator)
 
     def launch(world, *, planner=None, mission=None, localisation=None, debug_plot=False):
         def factory(map_size):
@@ -88,6 +91,10 @@ def test_planner_swap_in_same_control_loop(flight, wall):
 
     assert astar.navigation_result.status is NavigationStatus.FOLLOWING
     np.testing.assert_array_equal(astar.navigation_result.route[[0, -1]], [START, GOAL])
+    state = astar.define_message_for_all()
+    assert state.goal == tuple(GOAL)
+    assert state.navigation_status is NavigationStatus.FOLLOWING
+    assert state.navigation_target == tuple(astar.navigation_result.motion.target)
     assert commands["forward"] > 0
     if wall:
         assert abs(astar.navigation_result.route[:, 1]).max() > 35
@@ -269,7 +276,7 @@ def test_selection_policy_can_override_victim_priority(flight):
 
 
 def test_real_world_and_estimator_handle_missing_and_valid_observations(monkeypatch):
-    monkeypatch.setattr(DroneAbstract, "__init__", lambda drone, **kw: setattr(drone, "size_area", SIZE))
+    monkeypatch.setattr(DroneAbstract, "__init__", init_drone_without_simulator)
     drone = RescueDrone(build_components=lambda size: build_components(size, debug_plot=False))
     drone.read_observations = lambda: Observations(0, None, None, None, None, None)
     assert drone.control()["forward"] == 0.0
@@ -284,6 +291,9 @@ def test_real_world_and_estimator_handle_missing_and_valid_observations(monkeypa
     x, y, _ = drone.world.grid.world_to_grid(-50.0, 0.0)
     assert drone.world.grid.classify_cells()[x, y] == OccupancyGrid.OCCUPIED
     np.testing.assert_allclose(drone.intent.destination, [-50.0, 0.0])
+    state = drone.define_message_for_all()
+    assert state.mission is MissionType.VICTIM_PICKUP
+    np.testing.assert_allclose(state.wounded, [[-50.0, 0.0]])
 
 
 def test_visualization_consumes_results_from_straight_line_planner(flight, monkeypatch):
