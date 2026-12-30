@@ -26,7 +26,11 @@ class RescueDrone(DroneAbstract):
         super().reset()
         self._initialize_components()
 
-    def define_message_for_all(self) -> None:
+    def define_message_for_all(self):
+        """Prepare message to broadcast to other drones."""
+        parts = self.parts
+        if parts.communication is not None:
+            return parts.communication.get_broadcast_message(self)
         return None
 
     def control(self) -> CommandsDict:
@@ -34,6 +38,13 @@ class RescueDrone(DroneAbstract):
         self.tick_observations = self.read_observations()
         self.pose = parts.localisation.update(self)
         self.world = parts.world_model.update(self)
+        
+        # Process communication before mission selection
+        if parts.communication is not None:
+            self.received_messages = parts.communication.update(self)
+        else:
+            self.received_messages = None
+        
         self.intent = parts.mission.update(self)
         self.navigation_result = parts.navigator.update(self)
         commands = parts.controller.update(self)

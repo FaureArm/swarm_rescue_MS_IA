@@ -28,6 +28,8 @@ from .visualisation.debug_draw import DebugDraw
 from .visualisation.visualisation import Visualization
 from .worldModel.interface import World
 from .worldModel.worldModel import WorldModel
+from .communication.interface import Communicator
+from .communication.basic_communicator import BasicCommunicator
 
 # Alternative components for manual experiments.
 # from .localisation.estimator import MeasuredState
@@ -44,6 +46,7 @@ class DroneComponents:
     mission: Manager
     navigator: Navigation
     controller: Control
+    communication: Communicator | None
     visualization: Visualization | None
 
 
@@ -112,6 +115,9 @@ def build_components(
     ## Controller ##
     controller = PDController(heading_goal=heading_goal)
     
+    ## Communication ##
+    communicator = BasicCommunicator()
+    
     ## Plotting (debug) ##
     visualization = DebugDraw() if debug_plot else None
 
@@ -123,5 +129,6 @@ def build_components(
         mission=mission,
         navigator=navigator,
         controller=controller,
+        communication=communicator,
         visualization=visualization,
     )
