@@ -1,4 +1,4 @@
-"""Task records and local objective matching."""
+"""Per-drone coordination and local task discovery."""
 
 from __future__ import annotations
 
@@ -11,6 +11,14 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from ..common.data_types import WorldView
 
+class DroneCoordination:
+    """Own and update the task registry for one drone."""
+
+    def __init__(self, match_distance_px: float) -> None:
+        self._task_registry = TaskRegistry(match_distance_px)
+
+    def update(self, world: WorldView, timestep: int) -> None:
+        self._task_registry.update_from_world(world, timestep)
 
 class TaskKind(Enum):
     VICTIM_RESCUE = "victim_rescue"
