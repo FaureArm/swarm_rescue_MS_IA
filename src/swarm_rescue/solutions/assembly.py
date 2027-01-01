@@ -7,6 +7,8 @@ from .communication.communication import Communication
 from .communication.drone_communication import DroneCommunication
 from .control.controller import Control
 from .control.pd import PDController
+from .coordination.coordination import Coordination
+from .coordination.drone_coordination import DroneCoordination
 from .localisation.localisation import Localisation
 from .localisation.slam.scan_matching_estimator import ScanMatchingEstimator
 from .manager.manager import Manager
@@ -48,6 +50,7 @@ class DroneComponents:
     controller: Control
     visualization: Visualization | None
     communication: Communication = field(default_factory=DroneCommunication)
+    coordination: Coordination = field(default_factory=DroneCoordination)
 
 
 ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]

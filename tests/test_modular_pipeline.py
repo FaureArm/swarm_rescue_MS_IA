@@ -12,8 +12,9 @@ from swarm_rescue.solutions.common.data_types import (
     Detection, MissionIntent, MissionType, MovementMode, NavigationResult, NavigationStatus, ObjectKind, Observations,
     StateEstimate, WorldView,
 )
+from swarm_rescue.solutions.coordination.drone_coordination import DroneCoordination
 from swarm_rescue.solutions.drone import RescueDrone
-from swarm_rescue.solutions.manager.missionManager import FixedGoalMission
+from swarm_rescue.solutions.manager.missionManager import FixedGoalMission, MissionManager
 from swarm_rescue.solutions.navigation.global_planner.straight_line import StraightLinePlanner
 from swarm_rescue.solutions.visualisation.debug_draw import DebugDraw
 from swarm_rescue.solutions.mapping.occupancyGrid import OccupancyGrid
@@ -78,6 +79,38 @@ def flight(monkeypatch):
         return drone, tick
 
     return launch
+
+
+def test_coordination_runs_before_mission_and_is_recreated_on_reset(flight, monkeypatch):
+    drone, tick = flight(KnownWorld())
+    other_drone, _ = flight(KnownWorld())
+    initial_coordination = drone.parts.coordination
+    assert other_drone.parts.coordination is not initial_coordination
+
+    calls = []
+    update_mission = MissionManager.update
+
+    def record_coordination(component, world, timestep):
+        assert component is drone.parts.coordination
+        assert world is drone.world
+        calls.append(("coordination", timestep))
+
+    def record_mission(manager, context):
+        calls.append(("mission", context.tick_observations.timestep))
+        return update_mission(manager, context)
+
+    monkeypatch.setattr(DroneCoordination, "update", record_coordination)
+    monkeypatch.setattr(MissionManager, "update", record_mission)
+    monkeypatch.setattr(DroneAbstract, "reset", lambda self: None)
+
+    tick(17)
+    assert calls == [("coordination", 17), ("mission", 17)]
+
+    drone.reset()
+    assert drone.parts.coordination is not initial_coordination
+    calls.clear()
+    tick(0)
+    assert calls == [("coordination", 0), ("mission", 0)]
 
 
 @pytest.mark.parametrize("wall", [False, True])
