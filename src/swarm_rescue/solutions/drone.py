@@ -45,6 +45,7 @@ class RescueDrone(DroneAbstract):
         self.tick_observations = self.read_observations()
         self.pose = parts.localisation.update(self)
         self.world = parts.world_model.update(self)
+        parts.task_registry.update_from_world(self.world, self.tick_observations.timestep)
         self.intent = parts.mission.update(self)
         self.navigation_result = parts.navigator.update(self)
         commands = parts.controller.update(self)

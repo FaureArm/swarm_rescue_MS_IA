@@ -7,6 +7,7 @@ from .communication.communication import Communication
 from .communication.drone_communication import DroneCommunication
 from .control.controller import Control
 from .control.pd import PDController
+from .coordination.coordination import TaskRegistry
 from .localisation.localisation import Localisation
 from .localisation.slam.scan_matching_estimator import ScanMatchingEstimator
 from .manager.manager import Manager
@@ -48,6 +49,9 @@ class DroneComponents:
     controller: Control
     visualization: Visualization | None
     communication: Communication = field(default_factory=DroneCommunication)
+    task_registry: TaskRegistry = field(
+        default_factory=lambda: TaskRegistry(config.VICTIM_TASK_MATCH_DISTANCE_PX),
+    )
 
 
 ComponentFactory = Callable[[tuple[int, int] | None], DroneComponents]

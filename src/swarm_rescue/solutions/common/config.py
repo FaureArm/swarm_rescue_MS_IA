@@ -31,6 +31,10 @@ ROOM_CROSSING_PX = 40  # Target distance past a doorway
 ROOM_FRONTIER_VIEW_RADIUS_PX = 65  # Search radius for a viewpoint
 ROOM_FRONTIER_VIEW_MARGIN_PX = 12  # Buffer from walls and unknown space
 
+# --- Task registry ---
+
+TASK_MATCH_DISTANCE_PX = 20.0  # Associate nearby victim sightings with one task
+
 # --- Localisation ---
 
 # Kalman filter noise and initial uncertainty
